@@ -1,0 +1,11 @@
+{
+  "name": "ultrasimple",
+  "version": "0.1.0",
+  "description": "A simple, parametric, hierarchical, interactive 3D model editor",
+  "dependencies": [
+    "glm",
+    "nlohmann-json",
+    "glfw3",
+    "imgui"
+  ]
+}
