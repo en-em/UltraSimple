@@ -6,15 +6,25 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(ULTRASIMPLE_BUILD_UI "Build the graphical user interface" OFF)
+option(ULTRASIMPLE_BUILD_TESTS "Build unit tests" ON)
 
 find_package(glm CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 
+add_library(ultrasimple_expr
+    src/expr/ast.cpp
+    src/expr/evaluator.cpp
+    src/expr/lexer.cpp
+    src/expr/parser.cpp
+)
+target_include_directories(ultrasimple_expr PUBLIC src)
+target_link_libraries(ultrasimple_expr PUBLIC glm::glm nlohmann_json::nlohmann_json)
+
 add_library(ultrasimple_core
+    src/core/dependency_graph.cpp
     src/core/version.cpp
 )
-target_include_directories(ultrasimple_core PUBLIC src)
-target_link_libraries(ultrasimple_core PUBLIC glm::glm nlohmann_json::nlohmann_json)
+target_link_libraries(ultrasimple_core PUBLIC ultrasimple_expr)
 
 add_executable(ultrasimple src/main.cpp)
 target_link_libraries(ultrasimple PRIVATE ultrasimple_core)
@@ -24,4 +34,16 @@ if(ULTRASIMPLE_BUILD_UI)
     find_package(imgui CONFIG REQUIRED)
     target_link_libraries(ultrasimple PRIVATE glfw imgui::imgui)
     target_compile_definitions(ultrasimple PRIVATE ULTRASIMPLE_WITH_UI=1)
+endif()
+
+if(ULTRASIMPLE_BUILD_TESTS)
+    enable_testing()
+    add_executable(ultrasimple_tests
+        tests/test_main.cpp
+        tests/expr_tests.cpp
+        tests/dependency_tests.cpp
+    )
+    target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_core)
+    target_include_directories(ultrasimple_tests PRIVATE tests)
+    add_test(NAME ultrasimple_tests COMMAND ultrasimple_tests)
 endif()
