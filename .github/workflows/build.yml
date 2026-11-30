@@ -12,18 +12,49 @@ jobs:
         include:
           - os: ubuntu-latest
             triplet: x64-linux
+            artifact: ultrasimple-tests-linux
           - os: windows-latest
             triplet: x64-windows
+            artifact: ultrasimple-tests-windows
           - os: macos-latest
             triplet: arm64-osx
+            artifact: ultrasimple-tests-macos
     runs-on: ${{ matrix.os }}
+
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      VCPKG_BINARY_SOURCES: 'clear;files,${{ github.workspace }}/vcpkg-bincache,readwrite'
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up vcpkg
-        uses: lukka/run-vcpkg@v11
+      - name: Restore vcpkg downloads
+        uses: actions/cache@v4
         with:
-          vcpkgJsonGlob: 'vcpkg.json'
+          path: vcpkg/downloads
+          key: vcpkg-downloads-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            vcpkg-downloads-${{ matrix.triplet }}-
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v4
+        with:
+          path: vcpkg-bincache
+          key: vcpkg-bincache-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            vcpkg-bincache-${{ matrix.triplet }}-
+
+      - name: Checkout vcpkg
+        run: git clone --depth 1 https://github.com/microsoft/vcpkg.git "${{ env.VCPKG_ROOT }}"
+
+      - name: Bootstrap vcpkg
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            "$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+          else
+            "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+          fi
 
       - name: Configure
         run: >
