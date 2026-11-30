@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+  VCPKG_BINARY_SOURCES: 'clear;files,${{ github.workspace }}/vcpkg-bincache,readwrite'
+
 jobs:
   build:
     strategy:
@@ -18,10 +22,6 @@ jobs:
           - os: macos-latest
             triplet: arm64-osx
     runs-on: ${{ matrix.os }}
-
-    env:
-      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
-      VCPKG_BINARY_SOURCES: 'clear;files,${{ github.workspace }}/vcpkg-bincache,readwrite'
 
     steps:
       - uses: actions/checkout@v4
@@ -49,18 +49,19 @@ jobs:
           restore-keys: |
             vcpkg-bincache-${{ matrix.triplet }}-
 
-      - name: Checkout vcpkg
+      - name: Clone vcpkg
+        shell: bash
         run: |
-          if [ ! -d "$VCPKG_ROOT" ]; then
+          if [ ! -d "$VCPKG_ROOT/.git" ]; then
+            rm -rf "$VCPKG_ROOT"
             git clone https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
           fi
-        shell: bash
 
       - name: Bootstrap vcpkg
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            "$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+            cmd //c "$VCPKG_ROOT\\bootstrap-vcpkg.bat" -disableMetrics
           else
             "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
           fi
