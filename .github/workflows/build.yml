@@ -12,13 +12,10 @@ jobs:
         include:
           - os: ubuntu-latest
             triplet: x64-linux
-            artifact: ultrasimple-tests-linux
           - os: windows-latest
             triplet: x64-windows
-            artifact: ultrasimple-tests-windows
           - os: macos-latest
             triplet: arm64-osx
-            artifact: ultrasimple-tests-macos
     runs-on: ${{ matrix.os }}
 
     env:
@@ -59,6 +56,7 @@ jobs:
       - name: Configure
         run: >
           cmake -B build -S .
+          -G "Ninja"
           -DCMAKE_TOOLCHAIN_FILE=${{ env.VCPKG_ROOT }}/scripts/buildsystems/vcpkg.cmake
           -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
           -DCMAKE_BUILD_TYPE=Release
