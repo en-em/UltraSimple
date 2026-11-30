@@ -22,6 +22,10 @@ target_link_libraries(ultrasimple_expr PUBLIC glm::glm nlohmann_json::nlohmann_j
 
 add_library(ultrasimple_core
     src/core/dependency_graph.cpp
+    src/core/document.cpp
+    src/core/parameter.cpp
+    src/core/shape.cpp
+    src/core/uuid.cpp
     src/core/version.cpp
 )
 target_link_libraries(ultrasimple_core PUBLIC ultrasimple_expr)
@@ -42,6 +46,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/test_main.cpp
         tests/expr_tests.cpp
         tests/dependency_tests.cpp
+        tests/document_tests.cpp
     )
     target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_core)
     target_include_directories(ultrasimple_tests PRIVATE tests)
