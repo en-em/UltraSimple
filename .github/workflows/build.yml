@@ -2,6 +2,7 @@ name: build
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -25,6 +26,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf autoconf-archive automake libtool \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+
       - name: Restore vcpkg downloads
         uses: actions/cache@v4
         with:
@@ -42,7 +50,11 @@ jobs:
             vcpkg-bincache-${{ matrix.triplet }}-
 
       - name: Checkout vcpkg
-        run: git clone https://github.com/microsoft/vcpkg.git "${{ env.VCPKG_ROOT }}"
+        run: |
+          if [ ! -d "$VCPKG_ROOT" ]; then
+            git clone https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+          fi
+        shell: bash
 
       - name: Bootstrap vcpkg
         shell: bash
