@@ -2,6 +2,7 @@
   "name": "ultrasimple",
   "version": "0.1.0",
   "description": "A simple, parametric, hierarchical, interactive 3D model editor",
+  "builtin-baseline": "11be7f536538ace43f867c8efb3d624c43b6af54",
   "dependencies": [
     "glm",
     "nlohmann-json",
