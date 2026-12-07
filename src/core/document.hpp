@@ -47,6 +47,13 @@ public:
         return coordinate_systems_.size();
     }
 
+    // Entities in creation order; used by the evaluator.
+    [[nodiscard]] const std::vector<Uuid>& parameter_ids() const noexcept { return parameters_; }
+    [[nodiscard]] const std::vector<Uuid>& shape_ids() const noexcept { return shapes_; }
+    [[nodiscard]] const std::vector<Uuid>& coordinate_system_ids() const noexcept {
+        return coordinate_systems_;
+    }
+
     // --- Removal and tombstones ---
     void remove_entity(const Uuid& id);
     [[nodiscard]] bool is_tombstoned(const Uuid& id) const;
