@@ -9,7 +9,7 @@ struct PrimitiveName {
 };
 
 constexpr PrimitiveName kPrimitives[] = {
-    {core::PrimitiveType::Cuboid, "cuboid"},
+    {core::PrimitiveType::Box, "box"},
     {core::PrimitiveType::Pyramid, "pyramid"},
     {core::PrimitiveType::TruncatedPyramid, "truncated_pyramid"},
     {core::PrimitiveType::Cone, "cone"},

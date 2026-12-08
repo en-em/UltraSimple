@@ -73,6 +73,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/persistence_flow_tests.cpp
         tests/restore_tests.cpp
         tests/snapshot_tests.cpp
+        tests/transform_tests.cpp
         tests/uuid_reference_tests.cpp
     )
     target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_app)

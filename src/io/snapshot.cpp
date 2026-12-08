@@ -51,8 +51,8 @@ FileData snapshot(const core::Document& document) {
         if (system->parent().has_value()) {
             entry.parent = system->parent()->str();
         }
-        // The transform text has no grammar yet, so it is stored as it is.
-        entry.transform = system->transform();
+        entry.shift = identity_form(document, system->shift());
+        entry.rotate = identity_form(document, system->rotate());
         data.coordinate_systems.push_back(std::move(entry));
     }
 
@@ -123,7 +123,17 @@ LoadResult build_document(const FileData& data) {
             const auto& entry = data.coordinate_systems[it->index];
             try {
                 document.restore_coordinate_system(it->id, entry.name, it->parent);
-                document.coordinate_system(it->id)->set_transform(entry.transform);
+                core::CoordinateSystem* system = document.coordinate_system(it->id);
+                system->set_shift(entry.shift);
+                system->set_rotate(entry.rotate);
+                if (entry.shift.size() != 3) {
+                    warn(label("coordinate_systems", it->index, entry.name),
+                         "shift must have 3 components");
+                }
+                if (entry.rotate.size() != 3) {
+                    warn(label("coordinate_systems", it->index, entry.name),
+                         "rotate must have 3 components");
+                }
             } catch (const core::DocumentError& error) {
                 warn(label("coordinate_systems", it->index, entry.name),
                      std::string("skipped: ") + error.what());

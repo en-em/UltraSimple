@@ -24,7 +24,7 @@ Document sample_document() {
     Document document;
     document.add_parameter("w", "2.5");
     const Uuid origin = document.resolve_or_throw("origin");
-    const Uuid shape = document.add_shape("C1", PrimitiveType::Cuboid, origin);
+    const Uuid shape = document.add_shape("C1", PrimitiveType::Box, origin);
     auto* c1 = document.shape(shape);
     c1->set_dimensions({"w", "w * 2", "3"});
     c1->set_color("#ff8800");
@@ -53,7 +53,7 @@ std::string minimal_json(const std::string& shape_body) {
       "shapes": [)" + shape_body + R"(]})";
 }
 
-const std::string kGoodShape = R"({"id": ")" + kB + R"(", "name": "C1", "type": "cuboid",
+const std::string kGoodShape = R"({"id": ")" + kB + R"(", "name": "C1", "type": "box",
       "coordinate_system": ")" + kA + R"(", "dimensions": ["1", "2", "3"]})";
 
 }  // namespace
@@ -131,8 +131,35 @@ TEST(optional_shape_fields_get_defaults) {
     CHECK(shape.color == "#cccccc");
     CHECK_NEAR(shape.opacity, 1.0, 1e-12);
     CHECK(shape.attributes.empty());
-    CHECK(data.coordinate_systems.front().transform == "identity");
     CHECK(!data.coordinate_systems.front().parent.has_value());
+}
+
+TEST(a_coordinate_system_without_shift_and_rotate_is_the_identity) {
+    const FileData data = parse_json_text(minimal_json(kGoodShape));
+    const std::vector<std::string> zeros{"0", "0", "0"};
+    CHECK(data.coordinate_systems.front().shift == zeros);
+    CHECK(data.coordinate_systems.front().rotate == zeros);
+}
+
+TEST(shift_and_rotate_are_read_and_written) {
+    const FileData data = parse_json_text(
+        R"({"format_version": 1, "coordinate_systems":
+            [{"id": ")" + kA + R"(", "name": "o", "shift": ["1", "w", "3"],
+              "rotate": ["0", "0", "90"]}]})");
+    const auto& system = data.coordinate_systems.front();
+    CHECK(system.shift == (std::vector<std::string>{"1", "w", "3"}));
+    CHECK(system.rotate == (std::vector<std::string>{"0", "0", "90"}));
+    CHECK(parse_json_text(to_json_text(data)) == data);
+}
+
+TEST(a_wrong_shift_type_reports_its_path) {
+    CHECK(throws_at(
+        [&] {
+            (void)parse_json_text(
+                R"({"format_version": 1, "coordinate_systems":
+                    [{"id": ")" + kA + R"(", "name": "o", "shift": [1, 2, 3]}]})");
+        },
+        "coordinate_systems[0].shift[0]"));
 }
 
 TEST(unknown_fields_are_ignored) {
@@ -169,14 +196,14 @@ TEST(a_newer_version_is_refused_before_anything_else_is_read) {
 }
 
 TEST(a_missing_field_reports_its_path) {
-    const std::string body = R"({"id": ")" + kB + R"(", "name": "C1", "type": "cuboid",
+    const std::string body = R"({"id": ")" + kB + R"(", "name": "C1", "type": "box",
         "dimensions": ["1"]})";
     CHECK(throws_at([&] { (void)parse_json_text(minimal_json(body)); },
                     "shapes[0].coordinate_system"));
 }
 
 TEST(a_wrong_type_reports_its_path) {
-    const std::string body = R"({"id": ")" + kB + R"(", "name": "C1", "type": "cuboid",
+    const std::string body = R"({"id": ")" + kB + R"(", "name": "C1", "type": "box",
         "coordinate_system": ")" + kA + R"(", "dimensions": ["1", 2]})";
     CHECK(throws_at([&] { (void)parse_json_text(minimal_json(body)); },
                     "shapes[0].dimensions[1]"));
@@ -193,7 +220,7 @@ TEST(a_non_array_section_is_reported) {
 }
 
 TEST(an_attribute_that_is_neither_string_nor_number_is_reported) {
-    const std::string body = R"({"id": ")" + kB + R"(", "name": "C1", "type": "cuboid",
+    const std::string body = R"({"id": ")" + kB + R"(", "name": "C1", "type": "box",
         "coordinate_system": ")" + kA + R"(", "dimensions": ["1", "2", "3"],
         "attributes": {"flag": true}})";
     CHECK(throws_at([&] { (void)parse_json_text(minimal_json(body)); },
@@ -201,7 +228,7 @@ TEST(an_attribute_that_is_neither_string_nor_number_is_reported) {
 }
 
 TEST(a_bad_opacity_type_is_reported) {
-    const std::string body = R"({"id": ")" + kB + R"(", "name": "C1", "type": "cuboid",
+    const std::string body = R"({"id": ")" + kB + R"(", "name": "C1", "type": "box",
         "coordinate_system": ")" + kA + R"(", "dimensions": ["1", "2", "3"],
         "opacity": "half"})";
     CHECK(throws_at([&] { (void)parse_json_text(minimal_json(body)); }, "shapes[0].opacity"));
