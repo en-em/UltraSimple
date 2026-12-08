@@ -10,6 +10,10 @@ namespace ultrasimple::io {
 
 // Captures the saved state of a document. Cached evaluation results are not
 // part of it; they are recomputed after loading.
+//
+// Expressions are written in identity form ("@<uuid>" instead of names), so a
+// saved model keeps working after any entity is renamed. A name that cannot be
+// resolved uniquely (unknown or ambiguous) is written as it stands.
 [[nodiscard]] FileData snapshot(const core::Document& document);
 
 struct LoadResult {
