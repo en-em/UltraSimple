@@ -35,7 +35,7 @@ Run from the **mingw64** shell. The generator, compiler, and triplets must all b
 pinned, otherwise CMake may fail to find Ninja, fail to pick a compiler, or use an
 MSVC-built GLFW that the MinGW linker cannot consume.
 
-```sh
+ng the memory space of another process, so it doesn't need to do libc initialization itself```sh
 cmake -B build -S . \
   -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
   -G "Ninja" \

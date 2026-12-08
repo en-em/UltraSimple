@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "core/expression_text.hpp"
+
 namespace ultrasimple::io {
 namespace {
 
@@ -22,6 +24,20 @@ std::string label(const char* section, std::size_t index, const std::string& nam
     return std::string(section) + "[" + std::to_string(index) + "] '" + name + "'";
 }
 
+std::string identity_form(const core::Document& document, const std::string& text) {
+    return core::to_identity_form(document, text).text;
+}
+
+std::vector<std::string> identity_form(const core::Document& document,
+                                       const std::vector<std::string>& texts) {
+    std::vector<std::string> result;
+    result.reserve(texts.size());
+    for (const std::string& text : texts) {
+        result.push_back(identity_form(document, text));
+    }
+    return result;
+}
+
 }  // namespace
 
 FileData snapshot(const core::Document& document) {
@@ -35,13 +51,15 @@ FileData snapshot(const core::Document& document) {
         if (system->parent().has_value()) {
             entry.parent = system->parent()->str();
         }
+        // The transform text has no grammar yet, so it is stored as it is.
         entry.transform = system->transform();
         data.coordinate_systems.push_back(std::move(entry));
     }
 
     for (const core::Uuid& id : document.parameter_ids()) {
         const core::Parameter* parameter = document.parameter(id);
-        data.parameters.push_back({id.str(), parameter->name(), parameter->source()});
+        data.parameters.push_back(
+            {id.str(), parameter->name(), identity_form(document, parameter->source())});
     }
 
     for (const core::Uuid& id : document.shape_ids()) {
@@ -51,8 +69,8 @@ FileData snapshot(const core::Document& document) {
         entry.name = shape->name();
         entry.type = primitive_name(shape->type());
         entry.coordinate_system = shape->coordinate_system().str();
-        entry.dimensions = shape->dimensions();
-        entry.position = shape->position();
+        entry.dimensions = identity_form(document, shape->dimensions());
+        entry.position = identity_form(document, shape->position());
         entry.color = shape->color();
         entry.opacity = shape->opacity();
         entry.attributes = shape->attributes();

@@ -25,6 +25,7 @@ add_library(ultrasimple_core
     src/core/document.cpp
     src/core/document_restore.cpp
     src/core/evaluator.cpp
+    src/core/expression_text.cpp
     src/core/parameter.cpp
     src/core/qualified_name.cpp
     src/core/shape.cpp
@@ -41,8 +42,13 @@ add_library(ultrasimple_io
 )
 target_link_libraries(ultrasimple_io PUBLIC ultrasimple_core nlohmann_json::nlohmann_json)
 
+add_library(ultrasimple_app
+    src/app/cli.cpp
+)
+target_link_libraries(ultrasimple_app PUBLIC ultrasimple_io)
+
 add_executable(ultrasimple src/main.cpp)
-target_link_libraries(ultrasimple PRIVATE ultrasimple_core)
+target_link_libraries(ultrasimple PRIVATE ultrasimple_app)
 
 if(ULTRASIMPLE_BUILD_UI)
     find_package(glfw3 CONFIG REQUIRED)
@@ -57,15 +63,19 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/test_main.cpp
         tests/expr_tests.cpp
         tests/dependency_tests.cpp
+        tests/cli_tests.cpp
         tests/document_tests.cpp
         tests/evaluator_tests.cpp
+        tests/expression_text_tests.cpp
         tests/file_util_tests.cpp
+        tests/identity_save_tests.cpp
         tests/json_tests.cpp
+        tests/persistence_flow_tests.cpp
         tests/restore_tests.cpp
         tests/snapshot_tests.cpp
         tests/uuid_reference_tests.cpp
     )
-    target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_io)
+    target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_app)
     target_include_directories(ultrasimple_tests PRIVATE tests)
     add_test(NAME ultrasimple_tests COMMAND ultrasimple_tests)
 endif()

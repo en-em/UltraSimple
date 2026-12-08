@@ -1,8 +1,10 @@
 #include <iostream>
+#include <string>
+#include <vector>
 
-#include "core/version.hpp"
+#include "app/cli.hpp"
 
-int main() {
-    std::cout << "UltraSimple " << ultrasimple::version_string() << '\n';
-    return 0;
+int main(int argc, char** argv) {
+    const std::vector<std::string> args(argv + 1, argv + argc);
+    return ultrasimple::app::run_cli(args, std::cout, std::cerr);
 }

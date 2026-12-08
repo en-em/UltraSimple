@@ -79,6 +79,7 @@ truncated pyramid, cone, truncated cone, sphere. The set is extensible.
 - Parameters that have dependents may still be overridden; dependents re-evaluate.
 - **Overrides apply only to immediate children.** A model may not override parameters of
   a grandchild or deeper descendant.
+- A submodel may refer to its own children but never to its parent (see D30).
 - Changes on disk are tracked **per session** only (open documents). If a referenced file
   changes on disk, prompt the user to reload; never silently update and never overwrite.
 - Live file watching / reload UX is deferred (see §14).
@@ -104,9 +105,10 @@ truncated pyramid, cone, truncated cone, sphere. The set is extensible.
 
 ### 3.8 Persistence
 
-- Storage format is JSON.
+- Storage format is JSON, file extension `.usm` (details in §8).
 - Submodels are saved to their own files and referenced by relative path, never inlined.
-- The JSON format is versioned (`format_version`).
+- The JSON format is versioned (`format_version`); a file with a newer version is refused.
+- Saving writes a temporary file and renames it, so a crash cannot corrupt a model.
 - View state / UI layout may be saved in a separate config file (deferred).
 
 ### 3.9 Technical constraints
@@ -142,37 +144,55 @@ truncated pyramid, cone, truncated cone, sphere. The set is extensible.
 | D15 | Disk changes prompt reload, never silent | User control, no data loss |
 | D16 | Single PROJECT.md as session handoff | Simplicity |
 | D17 | No multi-level overrides; immediate children only | Removes precedence ambiguity |
-| D18 | Cross-model cycles detected like in-model cycles | One global dependency DAG |
+| D18 | Cross-model cycles detected like in-model cycles | Defensive; in practice impossible, see D30 |
 | D19 | Stale overrides flagged and prompted (changed or deleted params) | User control |
 | D20 | GUI toolkit: Dear ImGui + GLFW | Lightweight, permissive, cross-platform |
 | D21 | Build: CMake + vcpkg; CI on GitHub Actions | Reproducible deps, hosted CI |
 | D22 | GUIDs for all referenceable entities; names are display-only | Stable references across renames |
 | D23 | GUIDs of deleted entities retained permanently | Clear error messages for dangling refs |
 | D24 | Application name: UltraSimple | Working title |
+| D25 | Ids are UUIDv4, stored as 32 lowercase hex digits without dashes | Resolves the open GUID-format question |
+| D26 | All internal references use UUIDs; names are resolved only at the UI boundary | A rename can never break a reference |
+| D27 | Expressions are stored in identity form: `@<uuid>` or `@<uuid>.field`; an identifier without `@` resolves by name | A UUID may start with a digit, so `@` is required; names stay usable for typing and hand-edited files |
+| D28 | The UI disallows duplicate names; hand-edited files with duplicates load with a warning, and an ambiguous name in an expression is an error asking the user to rename one entity | Hand edits must never crash the loader |
+| D29 | Names of deleted entities may be reused; a reference to a deleted entity reports its old name | Clear messages, no silent rebinding |
+| D30 | One dependency graph per model; a submodel may refer to its children, never to its parent; overrides are pure numbers | No cross-model cycles can arise, so no global graph is needed |
+| D31 | Files use the `.usm` extension and JSON; `format_version` 1; newer versions refused; unknown fields ignored and not preserved | Simple and predictable |
+| D32 | Loading: structural errors are fatal and carry a path such as `shapes[2].dimensions`; entity-level problems skip that entity with a warning; callers must show the warnings before offering to overwrite the file | Hand-edited files load; no silent data loss |
+| D33 | Saving writes a temporary file and renames it; output is deterministic (2-space indent, sorted keys, trailing newline) | Crash safety and diff-friendly files |
+| D34 | Evaluation is all-or-nothing and errors name the offending parameter or shape | Refines D7 |
+| D35 | Roadmap order: text commands (with undo/redo), then submodels, then geometry and graphics | Decided 8 Dec 2026 |
+| D36 | The `ultrasimple` executable is a command-line tool for now (`new`, `check`, `version`, `help`) | Headless verification before any UI |
+| D37 | In memory, expressions are held in identity form; the command layer converts names to identity form on input and back to names for display (`to_identity_form`, `to_display_form`) | Implements D26 |
 
 ---
 
-## 5. Proposed architecture
+## 5. Architecture
 
-Modules (names indicative):
+Modules (as built, with the main types):
 
-- `core/` — document model, parameters, expressions, dependency graph.
-- `expr/` — lexer, parser, AST, evaluator, cycle detection.
-- `geom/` — primitive mesh generation, transforms.
-- `io/` — JSON load/save, submodel resolution, format versioning.
-- `cmd/` — command parser and command objects (shared with undo).
-- `ui/` — window, viewport, panels, sliders, picking.
-- `app/` — wiring, document lifecycle, multi-window support.
+- `expr/` — lexer, parser, AST, evaluator. **Done.**
+- `core/` — `Document` (entities, name index, tombstones, restore API), `Parameter`,
+  `Shape`, `CoordinateSystem`, `Uuid`, `DependencyGraph`, `ModelEvaluator`,
+  `QualifiedName`, expression-text rewriting. **Done** for the current scope.
+- `io/` — plain-data file mirror (`FileData`), `snapshot()` / `build_document()`,
+  atomic file writing, JSON (nlohmann-json). **Done** for format version 1.
+- `app/` — command-line front end (`run_cli`). **Minimal.**
+- `cmd/` — command parser and command objects (shared with undo). **Next.**
+- `geom/` — primitive mesh generation, transforms. Planned.
+- `ui/` — window, viewport, panels, sliders, picking. Planned.
 
 Key structures:
 
-- `Document` — owns parameters, shapes, coordinate systems, submodel instances, GUID registry.
-- `Param` — GUID, display name, expression AST, cached numeric value, dependents set.
-- `Shape` — GUID, display name, type, transform expression, dimension expressions, color,
-  opacity, attributes.
-- `SubmodelInstance` — GUID, relative path, override map (GUID → expression), hidden-GUID set,
-  regenerated geometry.
-- `Command` — reversible mutation; the single path for all edits and undo/redo.
+- `Document` — owns parameters, shapes, coordinate systems and the tombstone list; submodel
+  instances will be added. Entities are held by UUID; names live in an index that tolerates
+  duplicates so hand-edited files load.
+- `Parameter` — id, name, expression text (identity form), cached value.
+- `Shape` — id, name, type, coordinate system id, dimension and position expressions,
+  color, opacity, attributes.
+- `ModelEvaluator` — builds one dependency graph per model, evaluates in topological order,
+  commits only if everything succeeds.
+- `Command` — reversible mutation; the single path for all edits and undo/redo (not yet built).
 
 Separation of concerns: a **serializable document** (JSON-shaped) and an **evaluated
 scene** (numeric geometry). Undo operates on document mutations; the scene is rebuilt or
@@ -183,67 +203,107 @@ patched from the document.
 ## 6. Override conflicts — resolved
 
 The rule "only pure-number parameters may be overridden" removes most conflicts. The
-remaining cases are now decided:
+remaining cases are decided:
 
 1. **Multi-level override — not permitted.** A model may override parameters of its
    immediate children only, never grandchildren. This removes precedence ambiguity
    entirely.
-2. **Cross-model cycles — treated as ordinary cycles.** Overrides are nodes in the same
-   global dependency DAG as in-model parameters. Detect and report identically.
+2. **Cross-model cycles — treated as ordinary cycles.** Because overrides are pure
+   numbers and a child never refers to its parent (D30), such cycles cannot arise; the
+   evaluator still reports any cycle it finds.
 3. **Stale overrides — flagged and prompted.** If the child parameter is edited so the
    override is no longer a pure number, or if the parameter is deleted outright, the
    override is marked stale and the user is prompted. Never silently dropped or applied.
 
 ---
 
-## 7. Expression language (draft)
+## 7. Expression language
 
 - Grammar: numbers, identifiers, `+ - * /`, unary minus, parentheses, function calls.
-- Functions: `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`.
+- Functions: `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan` (one argument each).
 - Angles in degrees; conversion handled at the function boundary so a future unit system
   can replace it without touching the parser.
 - Reserved for future: conditionals (`if`, comparisons), unit suffixes.
-- Errors: parse errors, unknown identifier, cycle, domain error, division by zero.
+- Errors: parse errors, unknown identifier, cycle, domain error, division by zero. Messages
+  name the parameter or shape that owns the expression.
+
+### 7.1 References
+
+- A reference is a name (`w`, `C1.height`) or an identity reference (`@<uuid>`,
+  `@<uuid>.height`). The part before the first dot is the **head**; the rest is handed to
+  the entity the head names.
+- A name that matches several entities is an error that asks the user to rename one.
+- A reference to a deleted entity reports the entity's old name.
+- Only parameters are scalars; a shape name alone is not a value.
+- Nested references (`a.b.c`) are not supported yet; they arrive with submodels.
+
+### 7.2 Shape fields (usable after `shape.`)
+
+| Shape | Fields (in dimension order) |
+|-------|-----------------------------|
+| cuboid | `width`, `height`, `depth` |
+| pyramid | `width`, `depth`, `height` |
+| cone | `radius`, `height` |
+| truncated cone | `bottom_radius`, `top_radius`, `height` |
+| sphere | `radius` |
+| truncated pyramid | none yet (see §16) |
 
 **TODO (design):** finalize grammar (EBNF) and error message format.
 
 ---
 
-## 8. JSON format (sketch)
+## 8. File format (version 1)
 
 ```json
 {
   "format_version": 1,
-  "name": "example",
   "coordinate_systems": [
-    {"guid": "cs0", "parent": null, "transform": "identity"}
+    {"id": "00000000000000000000000000000001", "name": "origin", "parent": null,
+     "transform": "identity"}
   ],
   "parameters": [
-    {"guid": "p1", "name": "w", "expr": "2.0"}
+    {"id": "00000000000000000000000000000002", "name": "w", "expr": "2.5"}
   ],
   "shapes": [
-    {"guid": "s1", "name": "C1", "type": "cuboid", "cs": "cs0",
-     "size": ["w", "w*2", "3"], "position": ["0","0","0"],
-     "color": "#cccccc", "opacity": 1.0, "attributes": {"part": "base"}}
+    {"id": "00000000000000000000000000000003", "name": "C1", "type": "cuboid",
+     "coordinate_system": "00000000000000000000000000000001",
+     "dimensions": ["@00000000000000000000000000000002",
+                    "@00000000000000000000000000000002 * 2", "3"],
+     "position": ["0", "0", "0"], "color": "#cccccc", "opacity": 1.0,
+     "attributes": {"part": "base", "mass": 12.5}}
   ],
-  "submodels": [
-    {"guid": "m1", "path": "parts/bracket.json", "cs": "cs0",
-     "overrides": {"p1": "5"}, "hidden": ["s2"]}
-  ],
-  "tombstones": ["s9", "p7"]
+  "tombstones": [
+    {"id": "00000000000000000000000000000009", "name": "old_w", "kind": "parameter"}
+  ]
 }
 ```
 
-### 8.1 Identifiers
+(Real ids are random UUIDv4 values.) Submodels are not part of version 1.
 
-- Every referenceable entity (shape, parameter, coordinate system, submodel instance)
-  carries a GUID, stored in JSON.
-- The UI displays user-friendly names. If the user supplies a name, use it; otherwise
-  generate a model-local name such as `C15`.
-- GUIDs of deleted entities are retained permanently in a `tombstones` list so dangling
-  references produce a clear error rather than a silent failure.
+### 8.1 Rules
 
-**TODO (design):** GUID format (UUIDv4 vs. short random), schema migration policy.
+- Every cross-reference between entities is a UUID; names are labels only.
+- Expressions are saved in identity form (D27). A name that is unknown or ambiguous at save
+  time is saved as written, and the file still loads.
+- The four entity arrays may be absent and then count as empty. Optional shape fields
+  (`position`, `color`, `opacity`, `attributes`) have defaults.
+- Attribute values are JSON strings or numbers; integers stay integers.
+- Coordinate systems may appear in any order.
+- Unknown fields are ignored and not preserved (D31).
+- Cached evaluation results are never saved.
+
+### 8.2 Load policy (D32)
+
+| Problem | Result |
+|---------|--------|
+| Invalid JSON, missing or mistyped field, malformed UUID, unknown shape type or entity kind, newer `format_version` | Load fails; the error carries the path in the file |
+| Duplicate id, empty name, dangling coordinate system or parent, parent cycle, tombstone clashing with a live entity | That entity is skipped with a warning |
+| Duplicate names | Loads; warning asks the user to rename one entity |
+| Wrong dimension or position count | Loads; warning |
+
+A skipped entity is lost if the file is saved over. The UI must show the warnings first.
+
+**TODO (design):** schema migration policy for future format versions.
 
 ---
 
@@ -269,22 +329,39 @@ remaining cases are now decided:
 - CMake, C++20, warnings-as-errors in CI.
 - Dependencies via **vcpkg** (manifest mode). No `FetchContent` unless a package is
   unavailable in vcpkg.
-- Planned dependencies: nlohmann/json (JSON), GLM (math), Dear ImGui, GLFW, GLAD.
-- CI: **GitHub Actions** matrix for Linux (gcc, clang), Windows (MSVC), macOS (clang).
-- Unit tests for the expression evaluator, dependency graph, and JSON round-trip.
+- In use: nlohmann/json, GLM. Planned: Dear ImGui, GLFW, GLAD.
+- CI: **GitHub Actions** matrix for Linux, Windows and macOS.
+- Tests use a small header-only framework (`tests/test_framework.hpp`: `TEST`, `CHECK`,
+  `CHECK_NEAR`).
+- Libraries: `ultrasimple_expr`, `ultrasimple_core`, `ultrasimple_io`, `ultrasimple_app`;
+  the `ultrasimple` executable and `ultrasimple_tests` link `ultrasimple_app`.
+
+### 11.1 Command line
+
+```
+ultrasimple new <file.usm>     create an empty model (never overwrites)
+ultrasimple check <file.usm>   load, evaluate, print parameters and shape dimensions
+ultrasimple version | help
+```
+
+Exit status: 0 ok, 1 usage or file error, 2 invalid model file, 3 model does not evaluate.
 
 ---
 
 ## 12. Milestones
 
-1. Expression engine + dependency graph + cycle detection (headless, tested).
-2. Document model + JSON load/save + submodel resolution.
-3. Geometry generation for all primitives + transforms.
-4. Minimal viewport and camera.
-5. Command layer + undo/redo.
-6. GUI editing panels and sliders.
-7. Submodel overrides, hides, reload prompt.
-8. Polish: attributes, colors, opacity, config file.
+| # | Milestone | State |
+|---|-----------|-------|
+| 1 | Expression engine, dependency graph, cycle detection | Done (PR 1) |
+| 2 | Document model with UUID identity, tombstones, name resolution | Done (PR 2) |
+| 3 | Model evaluator, qualified names | Done (PR 3) |
+| 4 | JSON persistence, `@uuid` references | Done (PR 4) |
+| 5 | Identity form on save, command-line tool, PROJECT.md refresh | This PR |
+| 6 | **Text commands** to add and manipulate geometry, with undo/redo | Next |
+| 7 | Submodels: references, overrides, hides, reload prompt | After 6 |
+| 8 | Geometry generation (meshes, 4x4 transforms) | After 7 |
+| 9 | Graphics: viewport, camera, GUI panels and sliders | After 8 |
+| 10 | Polish: attributes UI, colors, opacity, config file | Last |
 
 ---
 
@@ -298,10 +375,10 @@ remaining cases are now decided:
 
 ## 14. Status
 
-- Requirements reviewed and clarified; all user TODOs resolved.
-- Architecture proposed; no code written yet.
-- Repository created with build skeleton and CI.
-- Next: finalize expression grammar (EBNF), then Milestone 1.
+- Milestones 1–5 are complete once this PR merges. CI passes on Linux, Windows and macOS.
+- A model can be created, saved, loaded and evaluated headlessly through the command-line
+  tool; there is no editing interface yet.
+- Next: Milestone 6, text commands. Needs the design decisions in §16 first.
 
 ---
 
@@ -312,8 +389,40 @@ remaining cases are now decided:
 - [X] Confirm CI / dependency management (§11) — GitHub Actions + vcpkg.
 - [X] Additional primitives / attributes — GUID scheme adopted.
 - [X] Preferred application name — UltraSimple.
+- [X] Decide whether GUIDs are UUIDv4 or short random strings — UUIDv4 (D25).
 
 ### Remaining
 
 - [ ] Confirm license (MIT, Apache-2.0, or other).
-- [ ] Decide whether GUIDs are UUIDv4 or short random strings.
+
+---
+
+## 16. Open design questions (TODO design)
+
+Needed before or during Milestone 6 (text commands):
+
+1. **Command grammar.** Syntax for adding shapes, setting parameters and dimensions,
+   renaming, deleting, and moving shapes between coordinate systems. Inline expressions
+   are allowed (D10).
+2. **Coordinate-system transforms.** Today a transform is an opaque string and only
+   `identity` is meaningful. Shift and rotate need a defined, parametric form.
+3. **Naming.** Which names may a user type? Names that are not plain identifiers
+   (letters, digits, `_`, not starting with a digit) cannot be written in an expression.
+   Also the auto-name scheme (`C15`) and whether counters are per kind.
+4. **Current coordinate system.** How a command chooses where a new shape is placed.
+5. **Truncated pyramid.** Its five dimensions have no field names yet.
+6. **Qualified identifiers.** Eventually resolve only the head and pass the rest to the
+   named shape or submodel, and use a structured type instead of a string.
+
+---
+
+## 17. Known limitations
+
+- Until the command layer exists, code that builds a `Document` with name text must convert
+  expressions with `to_identity_form`. A name whose entity is deleted before saving is saved
+  as written and reports "unknown name" instead of "deleted entity".
+- `Document::resolve_qualified` is a leftover and will be removed.
+- Entities skipped on load are lost if the file is saved over (the UI must warn).
+- The atomic save falls back to remove-then-rename where the platform will not rename over
+  an existing file.
+- `json_format.cpp` is the only code that touches nlohmann-json; it is covered by CI tests.
