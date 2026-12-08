@@ -23,6 +23,7 @@ target_link_libraries(ultrasimple_expr PUBLIC glm::glm nlohmann_json::nlohmann_j
 add_library(ultrasimple_core
     src/core/dependency_graph.cpp
     src/core/document.cpp
+    src/core/document_restore.cpp
     src/core/evaluator.cpp
     src/core/parameter.cpp
     src/core/qualified_name.cpp
@@ -31,6 +32,14 @@ add_library(ultrasimple_core
     src/core/version.cpp
 )
 target_link_libraries(ultrasimple_core PUBLIC ultrasimple_expr)
+
+add_library(ultrasimple_io
+    src/io/file_data.cpp
+    src/io/file_util.cpp
+    src/io/json_format.cpp
+    src/io/snapshot.cpp
+)
+target_link_libraries(ultrasimple_io PUBLIC ultrasimple_core nlohmann_json::nlohmann_json)
 
 add_executable(ultrasimple src/main.cpp)
 target_link_libraries(ultrasimple PRIVATE ultrasimple_core)
@@ -50,8 +59,13 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/dependency_tests.cpp
         tests/document_tests.cpp
         tests/evaluator_tests.cpp
+        tests/file_util_tests.cpp
+        tests/json_tests.cpp
+        tests/restore_tests.cpp
+        tests/snapshot_tests.cpp
+        tests/uuid_reference_tests.cpp
     )
-    target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_core)
+    target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_io)
     target_include_directories(ultrasimple_tests PRIVATE tests)
     add_test(NAME ultrasimple_tests COMMAND ultrasimple_tests)
 endif()

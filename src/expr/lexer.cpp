@@ -64,6 +64,22 @@ std::vector<Token> tokenize(std::string_view source) {
             continue;
         }
 
+        // "@<uuid>" (optionally followed by ".field") refers to an entity by
+        // identity. The '@' is required because a UUID may start with a digit.
+        if (c == '@') {
+            const std::size_t start = i;
+            ++i;
+            while (i < source.size() && is_ident_char(source[i])) ++i;
+            std::string text(source.substr(start, i - start));
+            if (text.size() < 2) {
+                throw Error(ErrorKind::Parse,
+                            "empty UUID reference at position " + std::to_string(start));
+            }
+            validate_identifier(text, start);
+            tokens.push_back({TokenType::Identifier, std::move(text), 0.0, start});
+            continue;
+        }
+
         if (is_ident_start(c)) {
             const std::size_t start = i;
             while (i < source.size() && is_ident_char(source[i])) ++i;

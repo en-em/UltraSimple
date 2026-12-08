@@ -26,6 +26,10 @@ class Document {
 public:
     Document();
 
+    // A document with no entities at all, not even the default coordinate
+    // system. Used when loading a file; new models use Document().
+    [[nodiscard]] static Document empty();
+
     // --- Entity creation ---
     Uuid add_parameter(std::string name, std::string expression);
     Uuid add_coordinate_system(std::string name, std::optional<Uuid> parent = std::nullopt);
@@ -54,6 +58,16 @@ public:
         return coordinate_systems_;
     }
 
+    // --- Restoring saved entities (the caller supplies the identity) ---
+    // These throw DocumentError if the id is nil, already in use, or
+    // tombstoned, or if a referenced entity does not exist.
+    void restore_coordinate_system(Uuid id, std::string name, std::optional<Uuid> parent);
+    void restore_parameter(Uuid id, std::string name, std::string expression);
+    void restore_shape(Uuid id, std::string name, PrimitiveType type,
+                       const Uuid& coordinate_system);
+    void restore_tombstone(Tombstone tombstone);
+    [[nodiscard]] bool id_in_use(const Uuid& id) const;
+
     // --- Removal and tombstones ---
     void remove_entity(const Uuid& id);
     [[nodiscard]] bool is_tombstoned(const Uuid& id) const;
@@ -78,6 +92,9 @@ public:
     }
 
 private:
+    struct EmptyTag {};
+    explicit Document(EmptyTag) {}
+
     struct Entry {
         std::unique_ptr<NamedEntity> entity;
         EntityKind kind;

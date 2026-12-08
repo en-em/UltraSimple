@@ -1,0 +1,188 @@
+#include "io/snapshot.hpp"
+
+#include <algorithm>
+#include <utility>
+
+namespace ultrasimple::io {
+namespace {
+
+core::Uuid parse_id(const std::string& path, const std::string& text) {
+    core::Uuid id;
+    if (!core::Uuid::parse(text, id)) {
+        throw FormatError(path, "'" + text + "' is not a valid UUID");
+    }
+    return id;
+}
+
+std::string index_path(const char* section, std::size_t index, const char* field) {
+    return std::string(section) + "[" + std::to_string(index) + "]." + field;
+}
+
+std::string label(const char* section, std::size_t index, const std::string& name) {
+    return std::string(section) + "[" + std::to_string(index) + "] '" + name + "'";
+}
+
+}  // namespace
+
+FileData snapshot(const core::Document& document) {
+    FileData data;
+
+    for (const core::Uuid& id : document.coordinate_system_ids()) {
+        const core::CoordinateSystem* system = document.coordinate_system(id);
+        CoordinateSystemData entry;
+        entry.id = id.str();
+        entry.name = system->name();
+        if (system->parent().has_value()) {
+            entry.parent = system->parent()->str();
+        }
+        entry.transform = system->transform();
+        data.coordinate_systems.push_back(std::move(entry));
+    }
+
+    for (const core::Uuid& id : document.parameter_ids()) {
+        const core::Parameter* parameter = document.parameter(id);
+        data.parameters.push_back({id.str(), parameter->name(), parameter->source()});
+    }
+
+    for (const core::Uuid& id : document.shape_ids()) {
+        const core::Shape* shape = document.shape(id);
+        ShapeData entry;
+        entry.id = id.str();
+        entry.name = shape->name();
+        entry.type = primitive_name(shape->type());
+        entry.coordinate_system = shape->coordinate_system().str();
+        entry.dimensions = shape->dimensions();
+        entry.position = shape->position();
+        entry.color = shape->color();
+        entry.opacity = shape->opacity();
+        entry.attributes = shape->attributes();
+        data.shapes.push_back(std::move(entry));
+    }
+
+    for (const core::Tombstone& stone : document.tombstones()) {
+        data.tombstones.push_back({stone.id.str(), stone.name, kind_name(stone.kind)});
+    }
+    return data;
+}
+
+LoadResult build_document(const FileData& data) {
+    if (data.format_version < 1 || data.format_version > kFormatVersion) {
+        throw FormatError("format_version",
+                          "version " + std::to_string(data.format_version) +
+                              " is not supported (this editor reads up to version " +
+                              std::to_string(kFormatVersion) + ")");
+    }
+
+    LoadResult result{core::Document::empty(), {}};
+    core::Document& document = result.document;
+    const auto warn = [&result](const std::string& where, const std::string& message) {
+        result.warnings.push_back(where + ": " + message);
+    };
+
+    // Coordinate systems may be listed in any order, so retry until a pass
+    // makes no progress. What remains has a missing parent or sits in a cycle.
+    struct Pending {
+        std::size_t index;
+        core::Uuid id;
+        std::optional<core::Uuid> parent;
+    };
+    std::vector<Pending> pending;
+    for (std::size_t i = 0; i < data.coordinate_systems.size(); ++i) {
+        const auto& entry = data.coordinate_systems[i];
+        Pending item{i, parse_id(index_path("coordinate_systems", i, "id"), entry.id), {}};
+        if (entry.parent.has_value()) {
+            item.parent = parse_id(index_path("coordinate_systems", i, "parent"), *entry.parent);
+        }
+        pending.push_back(std::move(item));
+    }
+    for (bool progress = true; progress && !pending.empty();) {
+        progress = false;
+        for (auto it = pending.begin(); it != pending.end();) {
+            if (it->parent.has_value() && document.coordinate_system(*it->parent) == nullptr) {
+                ++it;
+                continue;
+            }
+            const auto& entry = data.coordinate_systems[it->index];
+            try {
+                document.restore_coordinate_system(it->id, entry.name, it->parent);
+                document.coordinate_system(it->id)->set_transform(entry.transform);
+            } catch (const core::DocumentError& error) {
+                warn(label("coordinate_systems", it->index, entry.name),
+                     std::string("skipped: ") + error.what());
+            }
+            it = pending.erase(it);
+            progress = true;
+        }
+    }
+    for (const Pending& item : pending) {
+        warn(label("coordinate_systems", item.index, data.coordinate_systems[item.index].name),
+             "skipped: parent coordinate system not found or part of a cycle");
+    }
+
+    for (std::size_t i = 0; i < data.parameters.size(); ++i) {
+        const auto& entry = data.parameters[i];
+        const core::Uuid id = parse_id(index_path("parameters", i, "id"), entry.id);
+        try {
+            document.restore_parameter(id, entry.name, entry.expr);
+        } catch (const core::DocumentError& error) {
+            warn(label("parameters", i, entry.name), std::string("skipped: ") + error.what());
+        }
+    }
+
+    for (std::size_t i = 0; i < data.shapes.size(); ++i) {
+        const auto& entry = data.shapes[i];
+        const core::Uuid id = parse_id(index_path("shapes", i, "id"), entry.id);
+        const core::Uuid system =
+            parse_id(index_path("shapes", i, "coordinate_system"), entry.coordinate_system);
+        const auto type = primitive_from_name(entry.type);
+        if (!type.has_value()) {
+            throw FormatError(index_path("shapes", i, "type"),
+                              "unknown shape type '" + entry.type + "'");
+        }
+        try {
+            document.restore_shape(id, entry.name, *type, system);
+        } catch (const core::DocumentError& error) {
+            warn(label("shapes", i, entry.name), std::string("skipped: ") + error.what());
+            continue;
+        }
+
+        core::Shape* shape = document.shape(id);
+        shape->set_dimensions(entry.dimensions);
+        shape->set_position(entry.position);
+        shape->set_color(entry.color);
+        shape->set_opacity(entry.opacity);
+        for (const auto& [key, value] : entry.attributes) {
+            shape->set_attribute(key, value);
+        }
+        if (entry.dimensions.size() != core::expected_dimension_count(*type)) {
+            warn(label("shapes", i, entry.name),
+                 "has " + std::to_string(entry.dimensions.size()) + " dimensions, expected " +
+                     std::to_string(core::expected_dimension_count(*type)));
+        }
+        if (entry.position.size() != 3) {
+            warn(label("shapes", i, entry.name), "position must have 3 components");
+        }
+    }
+
+    for (std::size_t i = 0; i < data.tombstones.size(); ++i) {
+        const auto& entry = data.tombstones[i];
+        const core::Uuid id = parse_id(index_path("tombstones", i, "id"), entry.id);
+        const auto kind = kind_from_name(entry.kind);
+        if (!kind.has_value()) {
+            throw FormatError(index_path("tombstones", i, "kind"),
+                              "unknown entity kind '" + entry.kind + "'");
+        }
+        try {
+            document.restore_tombstone(core::Tombstone{id, entry.name, *kind});
+        } catch (const core::DocumentError& error) {
+            warn(label("tombstones", i, entry.name), std::string("skipped: ") + error.what());
+        }
+    }
+
+    for (const std::string& name : document.ambiguous_names()) {
+        warn("name '" + name + "'", "is used by several entities; rename one of them");
+    }
+    return result;
+}
+
+}  // namespace ultrasimple::io

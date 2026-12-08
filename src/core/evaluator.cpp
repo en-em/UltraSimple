@@ -67,6 +67,35 @@ EvaluationProblem unknown(std::string message) {
     return {expr::ErrorKind::UnknownIdentifier, std::move(message)};
 }
 
+// Finds the entities an expression head may refer to. A head starting with
+// '@' is an identity reference and must name exactly one live entity; any
+// other head is a user-facing name and may match zero, one or several.
+std::optional<EvaluationProblem> find_candidates(const Document& document,
+                                                 const std::string& head,
+                                                 std::vector<Uuid>& candidates) {
+    if (head.front() != '@') {
+        candidates = document.candidates_for(head);
+        if (candidates.empty()) {
+            return unknown("unknown name '" + head + "'");
+        }
+        return std::nullopt;
+    }
+
+    Uuid id;
+    if (!Uuid::parse(std::string_view(head).substr(1), id)) {
+        return EvaluationProblem{expr::ErrorKind::Parse,
+                                 "malformed UUID reference '" + head + "'"};
+    }
+    if (document.entity(id) != nullptr) {
+        candidates.push_back(id);
+        return std::nullopt;
+    }
+    if (const Tombstone* stone = document.tombstone(id)) {
+        return unknown("'" + head + "' refers to deleted entity '" + stone->name + "'");
+    }
+    return unknown("no entity with identity '" + head + "'");
+}
+
 // Translates the name used in an expression into the key of the node it
 // refers to. Returns a problem if the name cannot be resolved to exactly one
 // scalar.
@@ -79,9 +108,9 @@ std::optional<EvaluationProblem> resolve_reference(const Document& document,
     }
 
     const std::string head(qualified->head());
-    const auto candidates = document.candidates_for(head);
-    if (candidates.empty()) {
-        return unknown("unknown name '" + head + "'");
+    std::vector<Uuid> candidates;
+    if (const auto problem = find_candidates(document, head, candidates)) {
+        return problem;
     }
     if (candidates.size() > 1) {
         return unknown("ambiguous name '" + head + "' matches " +
