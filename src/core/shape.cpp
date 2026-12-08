@@ -4,7 +4,7 @@ namespace ultrasimple::core {
 
 std::size_t expected_dimension_count(PrimitiveType type) noexcept {
     switch (type) {
-        case PrimitiveType::Cuboid: return 3;
+        case PrimitiveType::Box: return 3;
         case PrimitiveType::Pyramid: return 3;
         case PrimitiveType::TruncatedPyramid: return 5;
         case PrimitiveType::Cone: return 2;

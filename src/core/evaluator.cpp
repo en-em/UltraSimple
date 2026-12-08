@@ -21,6 +21,23 @@ std::string dimension_key(const Uuid& shape, std::size_t index) {
     return "d:" + shape.str() + ":" + std::to_string(index);
 }
 
+std::string position_key(const Uuid& shape, std::size_t index) {
+    return "s:" + shape.str() + ":" + std::to_string(index);
+}
+
+std::string shift_key(const Uuid& system, std::size_t index) {
+    return "t:" + system.str() + ":" + std::to_string(index);
+}
+
+std::string rotate_key(const Uuid& system, std::size_t index) {
+    return "r:" + system.str() + ":" + std::to_string(index);
+}
+
+std::string axis_name(std::size_t index) {
+    static constexpr const char* kAxes[] = {"x", "y", "z"};
+    return index < 3 ? std::string(kAxes[index]) : std::to_string(index);
+}
+
 struct Node {
     std::string key;
     std::string label;  // human-readable, used only in messages
@@ -36,7 +53,7 @@ struct FieldName {
 // Field names usable after "shape." in an expression. The layout of the
 // remaining primitives is not specified yet.
 std::optional<std::size_t> field_index(PrimitiveType type, std::string_view field) {
-    static constexpr FieldName kCuboid[] = {{"width", 0}, {"height", 1}, {"depth", 2}};
+    static constexpr FieldName kBox[] = {{"width", 0}, {"height", 1}, {"depth", 2}};
     static constexpr FieldName kPyramid[] = {{"width", 0}, {"depth", 1}, {"height", 2}};
     static constexpr FieldName kCone[] = {{"radius", 0}, {"height", 1}};
     static constexpr FieldName kTruncatedCone[] = {
@@ -53,7 +70,7 @@ std::optional<std::size_t> field_index(PrimitiveType type, std::string_view fiel
     };
 
     switch (type) {
-        case PrimitiveType::Cuboid: return search(kCuboid);
+        case PrimitiveType::Box: return search(kBox);
         case PrimitiveType::Pyramid: return search(kPyramid);
         case PrimitiveType::Cone: return search(kCone);
         case PrimitiveType::TruncatedCone: return search(kTruncatedCone);
@@ -191,6 +208,24 @@ EvaluationReport ModelEvaluator::evaluate() {
             add_node(dimension_key(id, i),
                      "shape '" + shape->name() + "' dimension " + std::to_string(i),
                      shape->dimensions()[i]);
+        }
+        for (std::size_t i = 0; i < shape->position().size(); ++i) {
+            add_node(position_key(id, i),
+                     "shape '" + shape->name() + "' position " + axis_name(i),
+                     shape->position()[i]);
+        }
+    }
+    for (const Uuid& id : document_.coordinate_system_ids()) {
+        const CoordinateSystem* system = document_.coordinate_system(id);
+        for (std::size_t i = 0; i < system->shift().size(); ++i) {
+            add_node(shift_key(id, i),
+                     "coordinate system '" + system->name() + "' shift " + axis_name(i),
+                     system->shift()[i]);
+        }
+        for (std::size_t i = 0; i < system->rotate().size(); ++i) {
+            add_node(rotate_key(id, i),
+                     "coordinate system '" + system->name() + "' rotate " + axis_name(i),
+                     system->rotate()[i]);
         }
     }
     if (!report.ok()) {

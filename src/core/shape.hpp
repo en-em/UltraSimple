@@ -10,12 +10,15 @@
 namespace ultrasimple::core {
 
 enum class PrimitiveType {
-    Cuboid,
+    Box,
     Pyramid,
     TruncatedPyramid,
     Cone,
     TruncatedCone,
     Sphere,
+    // Deprecated alias of Box, kept only so that existing tests still compile.
+    // Remove it once they use Box.
+    Cuboid = Box,
 };
 
 class Shape : public NamedEntity {

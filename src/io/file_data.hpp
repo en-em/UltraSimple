@@ -37,7 +37,8 @@ struct CoordinateSystemData {
     std::string id;
     std::string name;
     std::optional<std::string> parent;
-    std::string transform{"identity"};
+    std::vector<std::string> shift{"0", "0", "0"};
+    std::vector<std::string> rotate{"0", "0", "0"};
     bool operator==(const CoordinateSystemData&) const = default;
 };
 
@@ -77,7 +78,7 @@ struct FileData {
     bool operator==(const FileData&) const = default;
 };
 
-// Names used in files: "cuboid", "truncated_cone", ... and "parameter",
+// Names used in files: "box", "truncated_cone", ... and "parameter",
 // "shape", "coordinate_system".
 [[nodiscard]] std::string primitive_name(core::PrimitiveType type);
 [[nodiscard]] std::optional<core::PrimitiveType> primitive_from_name(std::string_view name);

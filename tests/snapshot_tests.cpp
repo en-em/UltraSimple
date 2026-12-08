@@ -44,8 +44,9 @@ Document sample_document() {
     document.add_parameter("h", "w * 2");
     const Uuid origin = document.resolve_or_throw("origin");
     const Uuid child = document.add_coordinate_system("lifted", origin);
-    document.coordinate_system(child)->set_transform("translate(0, 0, 1)");
-    const Uuid shape = document.add_shape("C1", PrimitiveType::Cuboid, child);
+    document.coordinate_system(child)->set_shift({"0", "0", "1"});
+    document.coordinate_system(child)->set_rotate({"0", "0", "90"});
+    const Uuid shape = document.add_shape("C1", PrimitiveType::Box, child);
     auto* c1 = document.shape(shape);
     c1->set_dimensions({"w", "h", "3"});
     c1->set_position({"0", "1", "w"});
@@ -60,12 +61,12 @@ Document sample_document() {
 
 FileData minimal_file() {
     FileData data;
-    data.coordinate_systems.push_back({kA, "origin", std::nullopt, "identity"});
+    data.coordinate_systems.push_back({kA, "origin", std::nullopt});
     data.parameters.push_back({kB, "w", "2"});
     ShapeData shape;
     shape.id = kC;
     shape.name = "C1";
-    shape.type = "cuboid";
+    shape.type = "box";
     shape.coordinate_system = kA;
     shape.dimensions = {"w", "1", "1"};
     data.shapes.push_back(shape);
@@ -84,8 +85,16 @@ TEST(snapshot_captures_every_kind_of_entity) {
     CHECK(data.tombstones.size() == 1);
     CHECK(data.tombstones.front().name == "gone");
     CHECK(data.tombstones.front().kind == "parameter");
-    CHECK(data.shapes.front().type == "cuboid");
+    CHECK(data.shapes.front().type == "box");
     CHECK(data.shapes.front().attributes.at("mass").first);
+}
+
+TEST(snapshot_captures_shift_and_rotate) {
+    const FileData data = snapshot(sample_document());
+    const auto& lifted = data.coordinate_systems.back();
+    CHECK(lifted.name == "lifted");
+    CHECK(lifted.shift == (std::vector<std::string>{"0", "0", "1"}));
+    CHECK(lifted.rotate == (std::vector<std::string>{"0", "0", "90"}));
 }
 
 TEST(a_snapshot_survives_build_and_snapshot_again) {
@@ -122,7 +131,7 @@ TEST(a_loaded_document_has_no_invented_entities) {
 TEST(coordinate_systems_may_be_listed_child_first) {
     FileData data = minimal_file();
     data.coordinate_systems.insert(data.coordinate_systems.begin(),
-                                   {kD, "child", kA, "identity"});
+                                   {kD, "child", kA});
     const LoadResult loaded = build_document(data);
     CHECK(loaded.warnings.empty());
     CHECK(loaded.document.coordinate_system_count() == 2);
@@ -130,8 +139,8 @@ TEST(coordinate_systems_may_be_listed_child_first) {
 
 TEST(a_coordinate_system_cycle_is_skipped_with_warnings) {
     FileData data = minimal_file();
-    data.coordinate_systems.push_back({kD, "loop1", kB, "identity"});
-    data.coordinate_systems.push_back({kB, "loop2", kD, "identity"});
+    data.coordinate_systems.push_back({kD, "loop1", kB});
+    data.coordinate_systems.push_back({kB, "loop2", kD});
     data.parameters.clear();
     data.shapes.clear();
     const LoadResult loaded = build_document(data);
@@ -182,6 +191,14 @@ TEST(a_wrong_dimension_count_loads_with_a_warning) {
     CHECK(has_warning(loaded, "expected 3"));
 }
 
+TEST(a_wrong_shift_count_loads_with_a_warning) {
+    FileData data = minimal_file();
+    data.coordinate_systems.front().shift = {"1", "2"};
+    const LoadResult loaded = build_document(data);
+    CHECK(loaded.document.coordinate_system_count() == 1);
+    CHECK(has_warning(loaded, "shift must have 3 components"));
+}
+
 TEST(tombstones_are_restored_and_block_id_reuse) {
     FileData data = minimal_file();
     data.tombstones.push_back({kD, "old", "shape"});
@@ -207,7 +224,7 @@ TEST(a_malformed_uuid_is_a_format_error_with_a_path) {
 
 TEST(a_malformed_parent_uuid_names_the_field) {
     FileData data = minimal_file();
-    data.coordinate_systems.push_back({kD, "c", std::string("zz"), "identity"});
+    data.coordinate_systems.push_back({kD, "c", std::string("zz")});
     CHECK(throws_format_error([&] { (void)build_document(data); },
                               "coordinate_systems[1].parent"));
 }
@@ -215,6 +232,12 @@ TEST(a_malformed_parent_uuid_names_the_field) {
 TEST(an_unknown_shape_type_is_a_format_error) {
     FileData data = minimal_file();
     data.shapes.front().type = "torus";
+    CHECK(throws_format_error([&] { (void)build_document(data); }, "shapes[0].type"));
+}
+
+TEST(the_old_name_cuboid_is_no_longer_a_shape_type) {
+    FileData data = minimal_file();
+    data.shapes.front().type = "cuboid";
     CHECK(throws_format_error([&] { (void)build_document(data); }, "shapes[0].type"));
 }
 
@@ -241,10 +264,12 @@ TEST(uppercase_uuids_are_accepted_and_normalised) {
 }
 
 TEST(names_round_trip_between_primitives_and_text) {
-    for (const auto type : {PrimitiveType::Cuboid, PrimitiveType::Pyramid,
+    for (const auto type : {PrimitiveType::Box, PrimitiveType::Pyramid,
                             PrimitiveType::TruncatedPyramid, PrimitiveType::Cone,
                             PrimitiveType::TruncatedCone, PrimitiveType::Sphere}) {
         CHECK(primitive_from_name(primitive_name(type)).value() == type);
     }
+    CHECK(primitive_name(PrimitiveType::Box) == "box");
     CHECK(!primitive_from_name("torus").has_value());
+    CHECK(!primitive_from_name("cuboid").has_value());
 }
