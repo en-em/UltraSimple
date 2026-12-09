@@ -1,0 +1,115 @@
+#pragma once
+
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "cmd/command.hpp"
+#include "cmd/name_generator.hpp"
+#include "core/document.hpp"
+#include "core/uuid.hpp"
+#include "io/file_data.hpp"
+
+namespace ultrasimple::cmd {
+
+// The model file could not be opened.
+class SessionError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+// Result of executing one command.
+struct Outcome {
+    bool ok{true};
+    std::string message;              // what to show the user (may be empty)
+    bool quit{false};                 // the user asked to leave
+    bool confirmation_needed{false};  // not done: repeat with 'force' to proceed
+
+    [[nodiscard]] static Outcome success(std::string message = {}) {
+        Outcome outcome;
+        outcome.message = std::move(message);
+        return outcome;
+    }
+    [[nodiscard]] static Outcome failure(std::string message) {
+        Outcome outcome;
+        outcome.ok = false;
+        outcome.message = std::move(message);
+        return outcome;
+    }
+};
+
+// An open model plus its editing history. Every command that changes the
+// model is all-or-nothing: if it fails, or leaves a model that does not
+// evaluate, the model is exactly as it was before. Successful changes can be
+// undone and redone; nothing is written to disk until 'save'.
+class Session {
+public:
+    // Opens an existing file. Throws SessionError if it cannot be read or is
+    // not a valid model. Problems that did not stop loading are in
+    // load_warnings().
+    [[nodiscard]] static Session open(const std::filesystem::path& file,
+                                      NamePrefixes prefixes = {});
+
+    // Wraps a document. `file` is where 'save' writes; it may be empty.
+    Session(core::Document document, std::filesystem::path file, NamePrefixes prefixes = {},
+            std::vector<std::string> load_warnings = {});
+
+    Outcome execute(const Command& command);
+
+    // Parses and executes one line. A blank line or comment succeeds silently.
+    Outcome execute_line(std::string_view line);
+
+    // True if the model differs from what was last loaded or saved.
+    [[nodiscard]] bool dirty() const;
+    [[nodiscard]] bool can_undo() const noexcept { return !undo_.empty(); }
+    [[nodiscard]] bool can_redo() const noexcept { return !redo_.empty(); }
+
+    [[nodiscard]] const core::Document& document() const noexcept { return document_; }
+    [[nodiscard]] const std::vector<std::string>& load_warnings() const noexcept {
+        return load_warnings_;
+    }
+    [[nodiscard]] const std::filesystem::path& file() const noexcept { return file_; }
+
+private:
+    Outcome run(const ParamCommand& command);
+    Outcome run(const BoxCommand& command);
+    Outcome run(const CoordinateSystemCommand& command);
+    Outcome run(const SetCommand& command);
+    Outcome run(const RenameCommand& command);
+    Outcome run(const DeleteCommand& command);
+    Outcome run(const MoveCommand& command);
+    Outcome run(const UseCommand& command);
+    Outcome run(const ListCommand& command);
+    Outcome run(const UndoCommand& command);
+    Outcome run(const RedoCommand& command);
+    Outcome run(const SaveCommand& command);
+    Outcome run(const QuitCommand& command);
+    Outcome run(const HelpCommand& command);
+
+    // Runs `apply` as one undoable change. `apply` returns the message to show
+    // and throws std::exception to refuse.
+    Outcome edit(const std::function<std::string()>& apply);
+
+    void restore(const io::FileData& data);
+    [[nodiscard]] core::Uuid root_coordinate_system() const;
+    [[nodiscard]] core::Uuid require_current() const;
+    [[nodiscard]] core::Uuid find_coordinate_system(const std::string& name) const;
+    [[nodiscard]] std::string new_name(const std::optional<std::string>& given,
+                                       NameKind kind) const;
+
+    core::Document document_;
+    std::filesystem::path file_;
+    NamePrefixes prefixes_;
+    std::vector<std::string> load_warnings_;
+    core::Uuid current_;  // where new shapes and coordinate systems go
+    std::vector<io::FileData> undo_;
+    std::vector<io::FileData> redo_;
+    io::FileData saved_;
+};
+
+}  // namespace ultrasimple::cmd

@@ -48,10 +48,17 @@ add_library(ultrasimple_cmd
 )
 target_include_directories(ultrasimple_cmd PUBLIC src)
 
+add_library(ultrasimple_session
+    src/cmd/appearance.cpp
+    src/cmd/config.cpp
+    src/cmd/session.cpp
+)
+target_link_libraries(ultrasimple_session PUBLIC ultrasimple_cmd ultrasimple_io nlohmann_json::nlohmann_json)
+
 add_library(ultrasimple_app
     src/app/cli.cpp
 )
-target_link_libraries(ultrasimple_app PUBLIC ultrasimple_io ultrasimple_cmd)
+target_link_libraries(ultrasimple_app PUBLIC ultrasimple_io ultrasimple_session)
 
 add_executable(ultrasimple src/main.cpp)
 target_link_libraries(ultrasimple PRIVATE ultrasimple_app)
@@ -67,10 +74,12 @@ if(ULTRASIMPLE_BUILD_TESTS)
     enable_testing()
     add_executable(ultrasimple_tests
         tests/test_main.cpp
+        tests/appearance_tests.cpp
         tests/expr_tests.cpp
         tests/dependency_tests.cpp
         tests/cli_tests.cpp
         tests/command_parser_tests.cpp
+        tests/config_tests.cpp
         tests/document_tests.cpp
         tests/evaluator_tests.cpp
         tests/expression_text_tests.cpp
@@ -80,6 +89,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/name_generator_tests.cpp
         tests/persistence_flow_tests.cpp
         tests/restore_tests.cpp
+        tests/session_tests.cpp
         tests/snapshot_tests.cpp
         tests/transform_tests.cpp
         tests/uuid_reference_tests.cpp
