@@ -36,13 +36,17 @@ Design pillars:
 
 ### 3.1 Primitives
 
-Supported solids: cuboid (rectangular parallelepiped), pyramid with rectangular base,
-truncated pyramid, cone, truncated cone, sphere. The set is extensible.
+Supported solids: box (rectangular parallelepiped; formerly called "cuboid"), pyramid with
+rectangular base, truncated pyramid, cone, truncated cone, sphere. The set is extensible.
+Only the box can be created from text commands so far.
 
 ### 3.2 Coordinate systems
 
 - Models contain named coordinate systems that can be shifted and rotated arbitrarily
   relative to one another.
+- A coordinate system is placed relative to its parent by a **shift** (x, y, z) followed by
+  a **rotation** about X, then Y, then Z (degrees). All six components are expressions;
+  `identity` means all zeros (D39).
 - Every new empty model automatically contains one initial coordinate system, Z-up,
   right-handed.
 - Shapes are placed relative to a selected coordinate system.
@@ -87,8 +91,8 @@ truncated pyramid, cone, truncated cone, sphere. The set is extensible.
 ### 3.6 Interactivity
 
 - Add/remove shapes, change parameters; changes reflect immediately in the display.
-- Text commands, e.g. `cuboid C1 size=(1,2,3) position=(0,0,0)`, `delete C1`.
-  Command syntax is not fixed; expressions are allowed inline.
+- Text commands, e.g. `box C1 size=(1,2,3) position=(0,0,0)`, `delete C1` (the language is
+  described in §9.1). Expressions are allowed inline.
 - GUI alternative: select a shape, edit parameters on-screen.
 - User parameters can be driven by a slider.
 - Built-in dimensions (e.g. height) can be edited by selecting the shape, then the dimension.
@@ -99,9 +103,10 @@ truncated pyramid, cone, truncated cone, sphere. The set is extensible.
 
 ### 3.7 Appearance and attributes
 
-- Shapes have color and opacity.
-- Shapes may carry arbitrary attributes (string or number values). Attributes are stored
-  and editable but otherwise unused by UltraSimple. No namespacing.
+- Shapes have color (`#rrggbb`) and opacity (0 to 1); both can be set from text commands.
+- Shapes and submodels may carry arbitrary attributes: (name, value) pairs. Attributes are
+  stored, viewable and editable but otherwise unused by UltraSimple. No namespacing.
+  Whether values are always text or may also be numbers is **not decided** (D47).
 
 ### 3.8 Persistence
 
@@ -137,7 +142,7 @@ truncated pyramid, cone, truncated cone, sphere. The set is extensible.
 | D8 | Undo/redo per document, session-only, unbounded | Simple and sufficient |
 | D9 | Metres, degrees, right-handed, Z-up | Fixed conventions |
 | D10 | Free-form command language with inline expressions | Flexibility |
-| D11 | Attributes: string or number, per shape, no namespaces | Simple |
+| D11 | Attributes: string or number, per shape, no namespaces | Simple (value type reopened, see D47) |
 | D12 | Target ~100 primitives | Keeps performance budget modest |
 | D13 | Avoid heavyweight GUI toolkits (no Qt) | Lightweight, easy cross-platform builds |
 | D14 | Container stores regenerated geometry only | Decouples from child's symbolic model |
@@ -162,8 +167,18 @@ truncated pyramid, cone, truncated cone, sphere. The set is extensible.
 | D33 | Saving writes a temporary file and renames it; output is deterministic (2-space indent, sorted keys, trailing newline) | Crash safety and diff-friendly files |
 | D34 | Evaluation is all-or-nothing and errors name the offending parameter or shape | Refines D7 |
 | D35 | Roadmap order: text commands (with undo/redo), then submodels, then geometry and graphics | Decided 8 Dec 2026 |
-| D36 | The `ultrasimple` executable is a command-line tool for now (`new`, `check`, `version`, `help`) | Headless verification before any UI |
+| D36 | The `ultrasimple` executable is a command-line tool (`new`, `check`, `edit`, `run`, `version`, `help`) | Headless verification before any UI |
 | D37 | In memory, expressions are held in identity form; the command layer converts names to identity form on input and back to names for display (`to_identity_form`, `to_display_form`) | Implements D26 |
+| D38 | The primitive `cuboid` is renamed `box`; the file value is `"box"`. File format version stays 1 and is changed in place until the first deployment; files with `"cuboid"` or the old `transform` field no longer load | Shorter name; no users yet, so no migration |
+| D39 | A coordinate system stores `shift` and `rotate`, three expressions each, default zero. Rotation order is X, then Y, then Z, in degrees, applied after the shift. `identity` means all zeros and cannot be combined with `shift` or `rotate` | Replaces the opaque `transform` string |
+| D40 | Text command language of §9.1: `param`, `box`, `cs`, `set`, `rename`, `delete`, `move`, `use`, `list`, `undo`, `redo`, `save`, `quit`, `help`. Names are optional on creation; `param` always needs `=`; blank lines and lines starting with `//` are ignored | Resolves §16 items 1, 3 and 4 |
+| D41 | Automatic names are `<prefix><lowest free number>`; the prefixes (`box`, `CS`, `param` by default) come from a per-user `config.json`, overridable with `--config <file>`; an invalid prefix is ignored with a warning | Full-word defaults; users can pick their own |
+| D42 | `edit` is interactive; `run <model> <script>` is not and never prompts. `run` stops at the first error, reports `script:line`, and exits with status 4. Nothing is saved without `save`. No terminal detection | Predictable automation |
+| D43 | Undo and redo restore whole-document snapshots (`snapshot()` / `build_document()`); a command that fails, or leaves a model that does not evaluate, is rolled back the same way. `use` is not part of the history. This replaces the Command-pattern wording of §9 and refines D8 | Documents are small (about 100 shapes); one mechanism covers every edit, including cascading deletes |
+| D44 | `delete X` removes X and everything that cannot exist without it: shapes and child systems placed in a deleted coordinate system, and anything whose expressions reference a deleted entity, transitively. `edit` lists them and asks; `run` fails unless `force` is given. The root coordinate system cannot be deleted. Implements D4 | Never leaves dangling references |
+| D45 | `move <shape> to <cs>` changes only the coordinate system; the shape's local expressions keep their meaning | Simple and predictable |
+| D46 | Color is `#rrggbb` (stored in lower case) and opacity is a number from 0 to 1; both can be set with `box` and `set` | Prepares for graphics |
+| D47 | The attribute value type is **undecided**: the model keeps (is_number, text) pairs for now. Attributes apply to shapes and submodels, are stored, viewable and editable, and get their own PR with commands | User decision, 9 Dec 2026 |
 
 ---
 
@@ -177,8 +192,11 @@ Modules (as built, with the main types):
   `QualifiedName`, expression-text rewriting. **Done** for the current scope.
 - `io/` — plain-data file mirror (`FileData`), `snapshot()` / `build_document()`,
   atomic file writing, JSON (nlohmann-json). **Done** for format version 1.
-- `app/` — command-line front end (`run_cli`). **Minimal.**
-- `cmd/` — command parser and command objects (shared with undo). **Next.**
+- `cmd/` — command parser (`parse_line`), automatic names, config loading, appearance
+  helpers (color, opacity) and `Session`, which applies commands to a `Document` with
+  undo/redo. **Done** for boxes, coordinate systems and parameters.
+- `app/` — command-line front end: `run_cli`, plus the interactive loop (`run_edit`) and the
+  script runner (`run_script`). **Done** for `new`, `check`, `edit`, `run`.
 - `geom/` — primitive mesh generation, transforms. Planned.
 - `ui/` — window, viewport, panels, sliders, picking. Planned.
 
@@ -190,12 +208,15 @@ Key structures:
 - `Parameter` — id, name, expression text (identity form), cached value.
 - `Shape` — id, name, type, coordinate system id, dimension and position expressions,
   color, opacity, attributes.
+- `CoordinateSystem` — id, name, parent, shift and rotate expressions.
 - `ModelEvaluator` — builds one dependency graph per model, evaluates in topological order,
   commits only if everything succeeds.
-- `Command` — reversible mutation; the single path for all edits and undo/redo (not yet built).
+- `cmd::Command` — one parsed text command (a variant with one struct per command).
+  `cmd::Session` executes it and returns an `Outcome` (`ok`, `message`, `quit`,
+  `confirmation_needed`).
 
 Separation of concerns: a **serializable document** (JSON-shaped) and an **evaluated
-scene** (numeric geometry). Undo operates on document mutations; the scene is rebuilt or
+scene** (numeric geometry). Undo restores document snapshots; the scene is rebuilt or
 patched from the document.
 
 ---
@@ -241,7 +262,7 @@ remaining cases are decided:
 
 | Shape | Fields (in dimension order) |
 |-------|-----------------------------|
-| cuboid | `width`, `height`, `depth` |
+| box | `width`, `height`, `depth` |
 | pyramid | `width`, `depth`, `height` |
 | cone | `radius`, `height` |
 | truncated cone | `bottom_radius`, `top_radius`, `height` |
@@ -259,13 +280,13 @@ remaining cases are decided:
   "format_version": 1,
   "coordinate_systems": [
     {"id": "00000000000000000000000000000001", "name": "origin", "parent": null,
-     "transform": "identity"}
+     "shift": ["0", "0", "0"], "rotate": ["0", "0", "0"]}
   ],
   "parameters": [
     {"id": "00000000000000000000000000000002", "name": "w", "expr": "2.5"}
   ],
   "shapes": [
-    {"id": "00000000000000000000000000000003", "name": "C1", "type": "cuboid",
+    {"id": "00000000000000000000000000000003", "name": "C1", "type": "box",
      "coordinate_system": "00000000000000000000000000000001",
      "dimensions": ["@00000000000000000000000000000002",
                     "@00000000000000000000000000000002 * 2", "3"],
@@ -287,7 +308,7 @@ remaining cases are decided:
   time is saved as written, and the file still loads.
 - The four entity arrays may be absent and then count as empty. Optional shape fields
   (`position`, `color`, `opacity`, `attributes`) have defaults.
-- Attribute values are JSON strings or numbers; integers stay integers.
+- Attribute values are JSON strings or numbers; integers stay integers (provisional, D47).
 - Coordinate systems may appear in any order.
 - Unknown fields are ignored and not preserved (D31).
 - Cached evaluation results are never saved.
@@ -301,18 +322,62 @@ remaining cases are decided:
 | Duplicate names | Loads; warning asks the user to rename one entity |
 | Wrong dimension or position count | Loads; warning |
 
-A skipped entity is lost if the file is saved over. The UI must show the warnings first.
+A skipped entity is lost if the file is saved over. `edit` and `run` print the warnings and
+say so.
 
 **TODO (design):** schema migration policy for future format versions.
 
 ---
 
-## 9. Undo/redo
+## 9. Editing
 
-- Command pattern: every mutation is a `Command` with `apply()` and `revert()`.
-- Text commands, GUI edits, and overrides all produce commands.
+### 9.0 Undo/redo (D43)
+
+- Before every command that changes the model, `Session` takes a snapshot of the document
+  (`io::snapshot`). Undo restores the previous snapshot (`io::build_document`) and keeps the
+  current one for redo; a new edit clears the redo stack.
+- A command is all-or-nothing: if it fails, or the model no longer evaluates afterwards, the
+  snapshot is restored and nothing is recorded.
 - Per-document stacks; cleared when the document closes; no depth limit.
-- Compound commands group multi-step operations (e.g. cascade delete).
+- `dirty()` compares the current state with the last loaded or saved snapshot, so undoing
+  back to the saved state counts as clean.
+- `use` only moves the working coordinate system; it is not undoable.
+
+### 9.1 Text command language
+
+One command per line. Blank lines and lines starting with `//` are ignored. Names are plain
+identifiers (letters, digits, `_`, not starting with a digit). Vectors are written
+`(a, b, c)` and each part is an expression.
+
+| Command | Meaning |
+|---------|---------|
+| `param [name] = expr` | New parameter. The `=` is always required |
+| `box [name] [size=(w,h,d)] [position=(x,y,z)] [in=cs] [color=#rrggbb] [opacity=0..1]` | New box; default size `(1,1,1)`, position zero, placed in the working coordinate system |
+| `cs [name] [parent=cs] [identity \| shift=(x,y,z) rotate=(rx,ry,rz)]` | New coordinate system; the parent defaults to the working one |
+| `set name = expr` | Change a parameter |
+| `set name.field = expr` | Change `width`, `height`, `depth`, `color` or `opacity` of a box |
+| `set name.field = (a, b, c)` | Change `size` or `position` of a box, `shift` or `rotate` of a coordinate system |
+| `rename old new` | Rename any entity; expressions keep working |
+| `delete name [force]` | Delete with dependents (D44) |
+| `move shape to cs` | Place a shape in another coordinate system (D45) |
+| `use cs` | Set the working coordinate system for new boxes and systems |
+| `list` | Show coordinate systems, parameters (with values) and shapes |
+| `undo`, `redo` | Step through the history |
+| `save` | Write the model file |
+| `quit` | Leave; `edit` warns once if there are unsaved changes |
+| `help` | Show the command summary |
+
+Automatic names: when a name is omitted the new entity is called `<prefix><n>` with the
+lowest `n` that is free (`box1`, `CS1`, `param1`). New names must not clash with any existing
+name.
+
+### 9.2 Config file (D41)
+
+JSON, for example `{"name_prefixes": {"box": "Block", "cs": "frame", "param": "p"}}`.
+Location: `%APPDATA%/UltraSimple/config.json` (Windows), `~/Library/Application
+Support/UltraSimple/config.json` (macOS), otherwise `$XDG_CONFIG_HOME` or `~/.config`, then
+`ultrasimple/config.json`. `--config <file>` replaces it and must exist. An invalid prefix, a
+value that is not a string, or an unknown key is ignored with a warning.
 
 ---
 
@@ -333,18 +398,26 @@ A skipped entity is lost if the file is saved over. The UI must show the warning
 - CI: **GitHub Actions** matrix for Linux, Windows and macOS.
 - Tests use a small header-only framework (`tests/test_framework.hpp`: `TEST`, `CHECK`,
   `CHECK_NEAR`).
-- Libraries: `ultrasimple_expr`, `ultrasimple_core`, `ultrasimple_io`, `ultrasimple_app`;
-  the `ultrasimple` executable and `ultrasimple_tests` link `ultrasimple_app`.
+- Libraries: `ultrasimple_expr`, `ultrasimple_core`, `ultrasimple_io`, `ultrasimple_cmd`
+  (parser and names, no model dependency), `ultrasimple_session` (session, config,
+  appearance) and `ultrasimple_app`; the `ultrasimple` executable and `ultrasimple_tests`
+  link `ultrasimple_app`.
 
 ### 11.1 Command line
 
 ```
-ultrasimple new <file.usm>     create an empty model (never overwrites)
-ultrasimple check <file.usm>   load, evaluate, print parameters and shape dimensions
+ultrasimple [--config <file>] <command>
+
+ultrasimple new <file.usm>             create an empty model (never overwrites)
+ultrasimple check <file.usm>           load, evaluate, print parameters and shape dimensions
+ultrasimple edit <file.usm>            edit interactively (commands of section 9.1)
+ultrasimple run <file.usm> <script>    apply a script; stops at the first error
 ultrasimple version | help
 ```
 
-Exit status: 0 ok, 1 usage or file error, 2 invalid model file, 3 model does not evaluate.
+Exit status: 0 ok, 1 usage or file error, 2 invalid model file, 3 model does not evaluate,
+4 a script command failed. `edit` and `run` refuse a model file that does not exist; `new`
+creates it.
 
 ---
 
@@ -356,9 +429,10 @@ Exit status: 0 ok, 1 usage or file error, 2 invalid model file, 3 model does not
 | 2 | Document model with UUID identity, tombstones, name resolution | Done (PR 2) |
 | 3 | Model evaluator, qualified names | Done (PR 3) |
 | 4 | JSON persistence, `@uuid` references | Done (PR 4) |
-| 5 | Identity form on save, command-line tool, PROJECT.md refresh | This PR |
-| 6 | **Text commands** to add and manipulate geometry, with undo/redo | Next |
-| 7 | Submodels: references, overrides, hides, reload prompt | After 6 |
+| 5 | Identity form on save, command-line tool, PROJECT.md refresh | Done (PR 5) |
+| 6 | **Text commands** to add and manipulate geometry, with undo/redo | Done once this PR merges (box and transforms: PR 6; parser and names: PR 7; session, undo, config: PR 11; `edit`, `run`, docs: this PR) |
+| 6a | User-defined attributes on shapes and submodels (commands, view, edit) | Next, separate PR (D47) |
+| 7 | Submodels: references, overrides, hides, reload prompt | After 6a |
 | 8 | Geometry generation (meshes, 4x4 transforms) | After 7 |
 | 9 | Graphics: viewport, camera, GUI panels and sliders | After 8 |
 | 10 | Polish: attributes UI, colors, opacity, config file | Last |
@@ -375,10 +449,11 @@ Exit status: 0 ok, 1 usage or file error, 2 invalid model file, 3 model does not
 
 ## 14. Status
 
-- Milestones 1–5 are complete once this PR merges. CI passes on Linux, Windows and macOS.
-- A model can be created, saved, loaded and evaluated headlessly through the command-line
-  tool; there is no editing interface yet.
-- Next: Milestone 6, text commands. Needs the design decisions in §16 first.
+- Milestones 1–5 are complete. Milestone 6 is complete once the `edit` / `run` PR merges.
+- A model can be created, edited with text commands (boxes, coordinate systems, parameters,
+  color and opacity), undone, saved, loaded and evaluated from the command line. CI passes
+  on Linux, Windows and macOS.
+- Next: user-defined attributes (D47), then submodels.
 
 ---
 
@@ -394,35 +469,39 @@ Exit status: 0 ok, 1 usage or file error, 2 invalid model file, 3 model does not
 ### Remaining
 
 - [ ] Confirm license (MIT, Apache-2.0, or other).
+- [ ] Decide whether attribute values are always text or may be numbers too (D47).
 
 ---
 
 ## 16. Open design questions (TODO design)
 
-Needed before or during Milestone 6 (text commands):
+Resolved for milestone 6 (see D38–D46): command grammar, coordinate-system transforms,
+naming and the working coordinate system.
 
-1. **Command grammar.** Syntax for adding shapes, setting parameters and dimensions,
-   renaming, deleting, and moving shapes between coordinate systems. Inline expressions
-   are allowed (D10).
-2. **Coordinate-system transforms.** Today a transform is an opaque string and only
-   `identity` is meaningful. Shift and rotate need a defined, parametric form.
-3. **Naming.** Which names may a user type? Names that are not plain identifiers
-   (letters, digits, `_`, not starting with a digit) cannot be written in an expression.
-   Also the auto-name scheme (`C15`) and whether counters are per kind.
-4. **Current coordinate system.** How a command chooses where a new shape is placed.
-5. **Truncated pyramid.** Its five dimensions have no field names yet.
-6. **Qualified identifiers.** Eventually resolve only the head and pass the rest to the
+Still open:
+
+1. **Truncated pyramid.** Its five dimensions have no field names yet.
+2. **Qualified identifiers.** Eventually resolve only the head and pass the rest to the
    named shape or submodel, and use a structured type instead of a string.
+3. **Attribute value type** and the commands for attributes (D47).
+4. **Other primitives.** Only `box` can be created from text commands.
+5. **Grammar document.** An EBNF for expressions and commands, and a fixed error message
+   format (§7.2 TODO).
 
 ---
 
 ## 17. Known limitations
 
-- Until the command layer exists, code that builds a `Document` with name text must convert
-  expressions with `to_identity_form`. A name whose entity is deleted before saving is saved
-  as written and reports "unknown name" instead of "deleted entity".
+- A model that already fails to evaluate (for example a hand-edited file) rejects every
+  edit, because each edit re-evaluates the whole model.
+- Dependents of a deleted entity are found by searching stored expressions for its
+  `@<uuid>` reference.
+- Color and opacity are validated both in the command parser and in `cmd/appearance`; the
+  parser should call the shared helpers.
 - `Document::resolve_qualified` is a leftover and will be removed.
-- Entities skipped on load are lost if the file is saved over (the UI must warn).
+- Entities skipped on load are lost if the file is saved over (`edit` and `run` warn).
 - The atomic save falls back to remove-then-rename where the platform will not rename over
   an existing file.
-- `json_format.cpp` is the only code that touches nlohmann-json; it is covered by CI tests.
+- `edit` has no line editing or history; it reads plain lines.
+- `json_format.cpp` is the only code that touches nlohmann-json for model files; the config
+  reader in `cmd/config.cpp` also uses it.

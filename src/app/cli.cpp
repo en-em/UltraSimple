@@ -1,11 +1,18 @@
 #include "app/cli.hpp"
 
+#include <cstddef>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
+#include <iostream>
 #include <optional>
 #include <ostream>
 #include <sstream>
+#include <utility>
 
+#include "app/shell.hpp"
+#include "cmd/config.hpp"
+#include "cmd/session.hpp"
 #include "core/document.hpp"
 #include "core/evaluator.hpp"
 #include "core/expression_text.hpp"
@@ -19,16 +26,21 @@ namespace ultrasimple::app {
 namespace {
 
 void print_usage(std::ostream& out) {
-    out << "Usage: ultrasimple <command> [arguments]\n"
+    out << "Usage: ultrasimple [--config <file>] <command> [arguments]\n"
            "\n"
            "Commands:\n"
-           "  new <file.usm>     Create an empty model (refuses to overwrite a file)\n"
-           "  check <file.usm>   Load a model, evaluate it and print a summary\n"
-           "  version            Print the version\n"
-           "  help               Print this message\n"
+           "  new <file.usm>               Create an empty model (refuses to overwrite a file)\n"
+           "  check <file.usm>             Load a model, evaluate it and print a summary\n"
+           "  edit <file.usm>              Edit a model interactively (type 'help' inside)\n"
+           "  run <file.usm> <script>      Apply a script of edit commands; stops at the first error\n"
+           "  version                      Print the version\n"
+           "  help                         Print this message\n"
+           "\n"
+           "--config <file> names the settings file used by 'edit' and 'run'; without it the\n"
+           "per-user config file is used if it exists.\n"
            "\n"
            "Exit status: 0 ok, 1 usage or file error, 2 invalid model file,\n"
-           "3 model does not evaluate.\n";
+           "3 model does not evaluate, 4 a script command failed.\n";
 }
 
 std::string format_number(double value) {
@@ -107,9 +119,115 @@ int command_check(const std::string& path, std::ostream& out, std::ostream& err)
     return kExitOk;
 }
 
+// Removes "--config <path>" from `args`. Returns false after reporting if the
+// path is missing.
+bool extract_config_option(std::vector<std::string>& args, std::optional<std::string>& path,
+                           std::ostream& err) {
+    for (std::size_t i = 0; i < args.size();) {
+        if (args[i] != "--config") {
+            ++i;
+            continue;
+        }
+        if (i + 1 >= args.size()) {
+            err << "error: --config needs a file name\n";
+            return false;
+        }
+        path = args[i + 1];
+        args.erase(args.begin() + static_cast<std::ptrdiff_t>(i),
+                   args.begin() + static_cast<std::ptrdiff_t>(i) + 2);
+    }
+    return true;
+}
+
+// An explicit config file must be usable; a problem with the per-user file only
+// produces a warning.
+std::optional<cmd::Config> load_settings(const std::optional<std::string>& explicit_path,
+                                         std::ostream& err) {
+    cmd::Config config;
+    try {
+        if (explicit_path.has_value()) {
+            config = cmd::load_config(*explicit_path, true);
+        } else {
+            const std::filesystem::path path = cmd::default_config_path();
+            if (!path.empty()) {
+                config = cmd::load_config(path, false);
+            }
+        }
+    } catch (const cmd::ConfigError& error) {
+        if (explicit_path.has_value()) {
+            err << "error: " << error.what() << '\n';
+            return std::nullopt;
+        }
+        err << "warning: ignoring the config file: " << error.what() << '\n';
+        return cmd::Config{};
+    }
+    for (const std::string& warning : config.warnings) {
+        err << "warning: config: " << warning << '\n';
+    }
+    return config;
+}
+
+// Opens an existing model for editing; sets `status` and returns nothing on failure.
+std::optional<cmd::Session> open_for_editing(const std::string& path, const cmd::Config& config,
+                                             std::ostream& out, std::ostream& err, int& status) {
+    if (!std::filesystem::exists(path)) {
+        err << "error: '" << path << "' does not exist; create it with 'ultrasimple new " << path
+            << "'\n";
+        status = kExitUsage;
+        return std::nullopt;
+    }
+    try {
+        cmd::Session session = cmd::Session::open(path, config.name_prefixes);
+        for (const std::string& warning : session.load_warnings()) {
+            out << "warning: " << warning << '\n';
+        }
+        if (!session.load_warnings().empty()) {
+            out << "note: entities skipped while loading are lost if you save\n";
+        }
+        return std::optional<cmd::Session>(std::move(session));
+    } catch (const cmd::SessionError& error) {
+        err << "error: " << error.what() << '\n';
+        status = kExitInvalidFile;
+        return std::nullopt;
+    }
+}
+
+int command_edit(const std::string& path, const cmd::Config& config, std::istream& in,
+                 std::ostream& out, std::ostream& err) {
+    int status = kExitOk;
+    std::optional<cmd::Session> session = open_for_editing(path, config, out, err, status);
+    if (!session.has_value()) {
+        return status;
+    }
+    out << "Editing " << path << " (type 'help' for commands, 'quit' to leave)\n";
+    return run_edit(*session, in, out, err);
+}
+
+int command_run(const std::string& path, const std::string& script_path, const cmd::Config& config,
+                std::ostream& out, std::ostream& err) {
+    std::ifstream script(script_path);
+    if (!script) {
+        err << "error: cannot read the script '" << script_path << "'\n";
+        return kExitUsage;
+    }
+    int status = kExitOk;
+    std::optional<cmd::Session> session = open_for_editing(path, config, out, err, status);
+    if (!session.has_value()) {
+        return status;
+    }
+    return run_script(*session, script, script_path, out, err);
+}
+
 }  // namespace
 
-int run_cli(const std::vector<std::string>& args, std::ostream& out, std::ostream& err) {
+int run_cli(const std::vector<std::string>& original_args, std::istream& in, std::ostream& out,
+            std::ostream& err) {
+    std::vector<std::string> args = original_args;
+    std::optional<std::string> config_path;
+    if (!extract_config_option(args, config_path, err)) {
+        return kExitUsage;
+    }
+
     if (args.empty()) {
         out << "UltraSimple " << version_string() << "\nRun 'ultrasimple help' for usage.\n";
         return kExitOk;
@@ -133,10 +251,30 @@ int run_cli(const std::vector<std::string>& args, std::ostream& out, std::ostrea
         return command == "new" ? command_new(args[1], out, err)
                                 : command_check(args[1], out, err);
     }
+    if (command == "edit" || command == "run") {
+        const bool editing = command == "edit";
+        if (args.size() != (editing ? 2U : 3U)) {
+            err << "error: " << (editing ? "'edit' takes exactly one model file"
+                                         : "'run' takes a model file and a script file")
+                << '\n';
+            print_usage(err);
+            return kExitUsage;
+        }
+        const std::optional<cmd::Config> config = load_settings(config_path, err);
+        if (!config.has_value()) {
+            return kExitUsage;
+        }
+        return editing ? command_edit(args[1], *config, in, out, err)
+                       : command_run(args[1], args[2], *config, out, err);
+    }
 
     err << "error: unknown command '" << command << "'\n";
     print_usage(err);
     return kExitUsage;
+}
+
+int run_cli(const std::vector<std::string>& args, std::ostream& out, std::ostream& err) {
+    return run_cli(args, std::cin, out, err);
 }
 
 }  // namespace ultrasimple::app
