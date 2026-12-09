@@ -51,6 +51,7 @@ FileData snapshot(const core::Document& document) {
         if (system->parent().has_value()) {
             entry.parent = system->parent()->str();
         }
+        // The transform text has no grammar yet, so it is stored as it is.
         entry.shift = identity_form(document, system->shift());
         entry.rotate = identity_form(document, system->rotate());
         data.coordinate_systems.push_back(std::move(entry));
