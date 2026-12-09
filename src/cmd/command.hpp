@@ -1,0 +1,99 @@
+#pragma once
+
+#include <array>
+#include <optional>
+#include <string>
+#include <variant>
+
+// Parsed form of one line typed into `ultrasimple edit` or read by `ultrasimple run`.
+// Expressions are kept as text; the command layer evaluates them against a document.
+namespace ultrasimple::cmd {
+
+// Three expressions, for example size=(w, 2, 3).
+using Vec3 = std::array<std::string, 3>;
+
+// param [name] = expression
+struct ParamCommand {
+    std::optional<std::string> name;
+    std::string expression;
+    bool operator==(const ParamCommand&) const = default;
+};
+
+// box [name] [size=(w, h, d)] [position=(x, y, z)] [in=coordinate_system]
+//     [color=#rrggbb] [opacity=0..1]
+struct BoxCommand {
+    std::optional<std::string> name;
+    std::optional<Vec3> size;
+    std::optional<Vec3> position;
+    std::optional<std::string> in;
+    std::optional<std::string> color;  // "#rrggbb", lower case
+    std::optional<double> opacity;     // 0 (invisible) to 1 (opaque)
+    bool operator==(const BoxCommand&) const = default;
+};
+
+// cs [name] [parent=cs] [identity | shift=(x, y, z) rotate=(rx, ry, rz)]
+struct CoordinateSystemCommand {
+    std::optional<std::string> name;
+    std::optional<std::string> parent;
+    bool identity{false};
+    std::optional<Vec3> shift;
+    std::optional<Vec3> rotate;
+    bool operator==(const CoordinateSystemCommand&) const = default;
+};
+
+// set target = expression      (target: name or name.field)
+// set target = (e1, e2, e3)    (for vector fields such as position, size, shift, rotate)
+struct SetCommand {
+    std::string target;
+    std::variant<std::string, Vec3> value;
+    bool operator==(const SetCommand&) const = default;
+};
+
+struct RenameCommand {
+    std::string from;
+    std::string to;
+    bool operator==(const RenameCommand&) const = default;
+};
+
+struct DeleteCommand {
+    std::string name;
+    bool force{false};
+    bool operator==(const DeleteCommand&) const = default;
+};
+
+struct MoveCommand {
+    std::string shape;
+    std::string coordinate_system;
+    bool operator==(const MoveCommand&) const = default;
+};
+
+struct UseCommand {
+    std::string coordinate_system;
+    bool operator==(const UseCommand&) const = default;
+};
+
+struct ListCommand {
+    bool operator==(const ListCommand&) const = default;
+};
+struct UndoCommand {
+    bool operator==(const UndoCommand&) const = default;
+};
+struct RedoCommand {
+    bool operator==(const RedoCommand&) const = default;
+};
+struct SaveCommand {
+    bool operator==(const SaveCommand&) const = default;
+};
+struct QuitCommand {
+    bool operator==(const QuitCommand&) const = default;
+};
+struct HelpCommand {
+    bool operator==(const HelpCommand&) const = default;
+};
+
+using Command =
+    std::variant<ParamCommand, BoxCommand, CoordinateSystemCommand, SetCommand, RenameCommand,
+                 DeleteCommand, MoveCommand, UseCommand, ListCommand, UndoCommand, RedoCommand,
+                 SaveCommand, QuitCommand, HelpCommand>;
+
+}  // namespace ultrasimple::cmd

@@ -112,8 +112,11 @@ CoordinateSystemData read_coordinate_system(const json& value, const std::string
             data.parent = string_value(*parent, join(path, "parent"));
         }
     }
-    if (const json* transform = find_member(value, path, "transform"); transform != nullptr) {
-        data.transform = string_value(*transform, join(path, "transform"));
+    if (const json* shift = find_member(value, path, "shift"); shift != nullptr) {
+        data.shift = string_array(*shift, join(path, "shift"));
+    }
+    if (const json* rotate = find_member(value, path, "rotate"); rotate != nullptr) {
+        data.rotate = string_array(*rotate, join(path, "rotate"));
     }
     return data;
 }
@@ -186,7 +189,8 @@ std::string to_json_text(const FileData& data) {
         item["id"] = entry.id;
         item["name"] = entry.name;
         item["parent"] = entry.parent.has_value() ? json(*entry.parent) : json(nullptr);
-        item["transform"] = entry.transform;
+        item["shift"] = strings_to_json(entry.shift);
+        item["rotate"] = strings_to_json(entry.rotate);
         systems.push_back(std::move(item));
     }
     root["coordinate_systems"] = std::move(systems);
