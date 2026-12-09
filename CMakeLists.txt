@@ -57,6 +57,7 @@ target_link_libraries(ultrasimple_session PUBLIC ultrasimple_cmd ultrasimple_io 
 
 add_library(ultrasimple_app
     src/app/cli.cpp
+    src/app/shell.cpp
 )
 target_link_libraries(ultrasimple_app PUBLIC ultrasimple_io ultrasimple_session)
 
@@ -90,6 +91,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/persistence_flow_tests.cpp
         tests/restore_tests.cpp
         tests/session_tests.cpp
+        tests/shell_tests.cpp
         tests/snapshot_tests.cpp
         tests/transform_tests.cpp
         tests/uuid_reference_tests.cpp
