@@ -49,6 +49,23 @@ struct SetCommand {
     bool operator==(const SetCommand&) const = default;
 };
 
+// attr shape key = value
+// The value is plain text, never an expression. It is the rest of the line after '=',
+// trimmed; double quotes (with \" and \\ escapes) keep leading and trailing spaces.
+struct AttrCommand {
+    std::string shape;
+    std::string key;
+    std::string value;
+    bool operator==(const AttrCommand&) const = default;
+};
+
+// unattr shape key
+struct UnattrCommand {
+    std::string shape;
+    std::string key;
+    bool operator==(const UnattrCommand&) const = default;
+};
+
 struct RenameCommand {
     std::string from;
     std::string to;
@@ -92,8 +109,8 @@ struct HelpCommand {
 };
 
 using Command =
-    std::variant<ParamCommand, BoxCommand, CoordinateSystemCommand, SetCommand, RenameCommand,
-                 DeleteCommand, MoveCommand, UseCommand, ListCommand, UndoCommand, RedoCommand,
-                 SaveCommand, QuitCommand, HelpCommand>;
+    std::variant<ParamCommand, BoxCommand, CoordinateSystemCommand, SetCommand, AttrCommand,
+                 UnattrCommand, RenameCommand, DeleteCommand, MoveCommand, UseCommand, ListCommand,
+                 UndoCommand, RedoCommand, SaveCommand, QuitCommand, HelpCommand>;
 
 }  // namespace ultrasimple::cmd

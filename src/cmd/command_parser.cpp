@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "cmd/attribute_text.hpp"
 #include "cmd/name_generator.hpp"
 
 namespace ultrasimple::cmd {
@@ -354,6 +355,22 @@ CoordinateSystemCommand parse_cs(std::string_view rest) {
     return command;
 }
 
+AttrCommand parse_attr(std::string_view rest) {
+    try {
+        return parse_attr_arguments(rest);
+    } catch (const AttributeSyntaxError& error) {
+        fail("attr", error.what());
+    }
+}
+
+UnattrCommand parse_unattr(std::string_view rest) {
+    try {
+        return parse_unattr_arguments(rest);
+    } catch (const AttributeSyntaxError& error) {
+        fail("unattr", error.what());
+    }
+}
+
 RenameCommand parse_rename(std::string_view rest) {
     const std::vector<std::string> words = words_only(rest, "rename");
     if (words.size() != 2) {
@@ -411,6 +428,8 @@ Command parse_command(const std::string& verb, std::string_view rest) {
     if (verb == "box") return parse_box(rest);
     if (verb == "cs") return parse_cs(rest);
     if (verb == "set") return parse_set(rest);
+    if (verb == "attr") return parse_attr(rest);
+    if (verb == "unattr") return parse_unattr(rest);
     if (verb == "rename") return parse_rename(rest);
     if (verb == "delete") return parse_delete(rest);
     if (verb == "move") return parse_move(rest);

@@ -80,6 +80,8 @@ private:
     Outcome run(const BoxCommand& command);
     Outcome run(const CoordinateSystemCommand& command);
     Outcome run(const SetCommand& command);
+    Outcome run(const AttrCommand& command);
+    Outcome run(const UnattrCommand& command);
     Outcome run(const RenameCommand& command);
     Outcome run(const DeleteCommand& command);
     Outcome run(const MoveCommand& command);
