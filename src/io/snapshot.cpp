@@ -182,6 +182,10 @@ LoadResult build_document(const FileData& data) {
         for (const auto& [key, value] : entry.attributes) {
             shape->set_attribute(key, value);
         }
+        for (const std::string& key : entry.numeric_attributes) {
+            warn(label("shapes", i, entry.name),
+                 "attribute '" + key + "' was a number; it is now text");
+        }
         if (entry.dimensions.size() != core::expected_dimension_count(*type)) {
             warn(label("shapes", i, entry.name),
                  "has " + std::to_string(entry.dimensions.size()) + " dimensions, expected " +

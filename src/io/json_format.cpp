@@ -1,8 +1,5 @@
 #include "io/json_format.hpp"
 
-#include <cerrno>
-#include <cmath>
-#include <cstdlib>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -20,24 +17,6 @@ json strings_to_json(const std::vector<std::string>& values) {
         array.push_back(value);
     }
     return array;
-}
-
-// Attribute numbers are kept as text in memory. Integers stay integers so
-// that "5" is written back as 5, not 5.0.
-json number_from_text(const std::string& text) {
-    char* end = nullptr;
-    errno = 0;
-    const long long integer = std::strtoll(text.c_str(), &end, 10);
-    if (end != text.c_str() && *end == '\0' && errno == 0) {
-        return json(integer);
-    }
-    end = nullptr;
-    errno = 0;
-    const double real = std::strtod(text.c_str(), &end);
-    if (end != text.c_str() && *end == '\0' && errno == 0 && std::isfinite(real)) {
-        return json(real);
-    }
-    return json(text);
 }
 
 // ---- reading ----
@@ -158,11 +137,13 @@ ShapeData read_shape(const json& value, const std::string& path) {
         for (const auto& item : attributes->items()) {
             const std::string item_path = join(attributes_path, item.key());
             if (item.value().is_string()) {
-                data.attributes[item.key()] = {false, item.value().get<std::string>()};
+                data.attributes[item.key()] = item.value().get<std::string>();
             } else if (item.value().is_number()) {
-                data.attributes[item.key()] = {true, item.value().dump()};
+                // Older files and hand edits may hold numbers; keep them as text.
+                data.attributes[item.key()] = item.value().dump();
+                data.numeric_attributes.push_back(item.key());
             } else {
-                fail(item_path, "attribute values must be strings or numbers");
+                fail(item_path, "attribute values must be text (numbers are converted to text)");
             }
         }
     }
@@ -218,7 +199,7 @@ std::string to_json_text(const FileData& data) {
         item["opacity"] = entry.opacity;
         json attributes = json::object();
         for (const auto& [key, value] : entry.attributes) {
-            attributes[key] = value.first ? number_from_text(value.second) : json(value.second);
+            attributes[key] = value;
         }
         item["attributes"] = std::move(attributes);
         shapes.push_back(std::move(item));

@@ -23,8 +23,6 @@ enum class PrimitiveType {
 
 class Shape : public NamedEntity {
 public:
-    using AttributeValue = std::pair<bool, std::string>;  // is_number, text
-
     Shape(Uuid id, std::string name, PrimitiveType type, Uuid coordinate_system)
         : NamedEntity(std::move(id), std::move(name)),
           type_(type),
@@ -60,13 +58,18 @@ public:
 
     void set_opacity(double opacity) { opacity_ = opacity; }
 
-    [[nodiscard]] const std::map<std::string, AttributeValue>& attributes() const noexcept {
+    // User-defined attributes: free-form name and text value pairs, sorted by name.
+    // They are stored and edited but never interpreted or evaluated.
+    [[nodiscard]] const std::map<std::string, std::string>& attributes() const noexcept {
         return attributes_;
     }
 
-    void set_attribute(std::string key, AttributeValue value) {
+    void set_attribute(std::string key, std::string value) {
         attributes_.insert_or_assign(std::move(key), std::move(value));
     }
+
+    // Returns false if there was no attribute with that name.
+    bool remove_attribute(const std::string& key) { return attributes_.erase(key) > 0; }
 
     [[nodiscard]] std::size_t dimension_count() const noexcept;
 
@@ -77,7 +80,7 @@ private:
     std::vector<std::string> position_{"0", "0", "0"};
     std::string color_{"#cccccc"};
     double opacity_{1.0};
-    std::map<std::string, AttributeValue> attributes_;
+    std::map<std::string, std::string> attributes_;
 };
 
 [[nodiscard]] std::size_t expected_dimension_count(PrimitiveType type) noexcept;

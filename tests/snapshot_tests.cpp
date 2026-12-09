@@ -52,8 +52,8 @@ Document sample_document() {
     c1->set_position({"0", "1", "w"});
     c1->set_color("#ff8800");
     c1->set_opacity(0.5);
-    c1->set_attribute("part", {false, "base"});
-    c1->set_attribute("mass", {true, "12.5"});
+    c1->set_attribute("part", "base");
+    c1->set_attribute("mass", "12.5");
     const Uuid gone = document.add_parameter("gone", "1");
     document.remove_entity(gone);
     return document;
@@ -86,7 +86,9 @@ TEST(snapshot_captures_every_kind_of_entity) {
     CHECK(data.tombstones.front().name == "gone");
     CHECK(data.tombstones.front().kind == "parameter");
     CHECK(data.shapes.front().type == "box");
-    CHECK(data.shapes.front().attributes.at("mass").first);
+    CHECK(data.shapes.front().attributes.at("mass") == "12.5");
+    CHECK(data.shapes.front().attributes.at("part") == "base");
+    CHECK(data.shapes.front().numeric_attributes.empty());
 }
 
 TEST(snapshot_captures_shift_and_rotate) {
@@ -111,6 +113,15 @@ TEST(a_loaded_document_keeps_identities) {
     const Uuid original = document.resolve_or_throw("C1");
     CHECK(loaded.document.shape(original) != nullptr);
     CHECK(loaded.document.shape(original)->name() == "C1");
+}
+
+TEST(a_loaded_document_keeps_attributes) {
+    const LoadResult loaded = build_document(snapshot(sample_document()));
+    const Uuid id = loaded.document.resolve_or_throw("C1");
+    const auto& attributes = loaded.document.shape(id)->attributes();
+    CHECK(attributes.size() == 2);
+    CHECK(attributes.at("part") == "base");
+    CHECK(attributes.at("mass") == "12.5");
 }
 
 TEST(a_loaded_document_can_be_evaluated) {

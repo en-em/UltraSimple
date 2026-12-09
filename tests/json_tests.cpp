@@ -1,5 +1,6 @@
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include "core/document.hpp"
 #include "core/evaluator.hpp"
@@ -29,9 +30,9 @@ Document sample_document() {
     c1->set_dimensions({"w", "w * 2", "3"});
     c1->set_color("#ff8800");
     c1->set_opacity(0.25);
-    c1->set_attribute("part", {false, "base \"A\""});
-    c1->set_attribute("count", {true, "5"});
-    c1->set_attribute("mass", {true, "12.5"});
+    c1->set_attribute("part", "base \"A\"");
+    c1->set_attribute("count", "5");
+    c1->set_attribute("mass", "12.5");
     const Uuid gone = document.add_parameter("gone", "1");
     document.remove_entity(gone);
     return document;
@@ -47,6 +48,15 @@ bool throws_at(Action action, const std::string& path) {
     return false;
 }
 
+bool has_warning(const LoadResult& result, const std::string& text) {
+    for (const auto& warning : result.warnings) {
+        if (warning.find(text) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string minimal_json(const std::string& shape_body) {
     return R"({"format_version": 1,
       "coordinate_systems": [{"id": ")" + kA + R"(", "name": "origin"}],
@@ -55,6 +65,12 @@ std::string minimal_json(const std::string& shape_body) {
 
 const std::string kGoodShape = R"({"id": ")" + kB + R"(", "name": "C1", "type": "box",
       "coordinate_system": ")" + kA + R"(", "dimensions": ["1", "2", "3"]})";
+
+std::string shape_with_attributes(const std::string& attributes) {
+    return R"({"id": ")" + kB + R"(", "name": "C1", "type": "box",
+        "coordinate_system": ")" + kA + R"(", "dimensions": ["1", "2", "3"],
+        "attributes": )" + attributes + "}";
+}
 
 }  // namespace
 
@@ -77,19 +93,64 @@ TEST(json_text_ends_with_a_newline_and_is_indented) {
     CHECK(text.find("\n  \"") != std::string::npos);
 }
 
-TEST(attribute_types_and_integers_are_preserved) {
+TEST(attributes_are_text_and_survive_a_round_trip) {
     const FileData loaded = parse_json_text(to_json_text(snapshot(sample_document())));
     const auto& attributes = loaded.shapes.front().attributes;
-    CHECK(attributes.at("part") == (std::pair<bool, std::string>{false, "base \"A\""}));
-    CHECK(attributes.at("count") == (std::pair<bool, std::string>{true, "5"}));
-    CHECK(attributes.at("mass").first);
-    CHECK(attributes.at("mass").second == "12.5");
+    CHECK(attributes.size() == 3);
+    CHECK(attributes.at("part") == "base \"A\"");
+    CHECK(attributes.at("count") == "5");
+    CHECK(attributes.at("mass") == "12.5");
+    CHECK(loaded.shapes.front().numeric_attributes.empty());
 }
 
-TEST(an_integer_attribute_is_written_without_a_decimal_point) {
+TEST(attributes_are_always_written_as_json_strings) {
     const std::string text = to_json_text(snapshot(sample_document()));
-    CHECK(text.find("\"count\": 5") != std::string::npos);
-    CHECK(text.find("\"count\": 5.") == std::string::npos);
+    CHECK(text.find("\"count\": \"5\"") != std::string::npos);
+    CHECK(text.find("\"mass\": \"12.5\"") != std::string::npos);
+    CHECK(text.find("\"count\": 5") == std::string::npos);
+}
+
+TEST(a_numeric_attribute_in_a_file_is_converted_to_text) {
+    const FileData data = parse_json_text(minimal_json(
+        shape_with_attributes(R"({"count": 5, "mass": 12.5, "part": "base"})")));
+    const auto& shape = data.shapes.front();
+    CHECK(shape.attributes.at("count") == "5");
+    CHECK(shape.attributes.at("mass") == "12.5");
+    CHECK(shape.attributes.at("part") == "base");
+    CHECK((shape.numeric_attributes == std::vector<std::string>{"count", "mass"}));
+}
+
+TEST(converted_attributes_warn_on_load_and_are_saved_as_text) {
+    const FileData data = parse_json_text(minimal_json(
+        shape_with_attributes(R"({"count": 5, "mass": 12.5, "part": "base"})")));
+    const LoadResult loaded = build_document(data);
+    CHECK(loaded.document.shape_count() == 1);
+    CHECK(loaded.warnings.size() == 2);
+    CHECK(has_warning(loaded, "shapes[0] 'C1'"));
+    CHECK(has_warning(loaded, "attribute 'count' was a number"));
+    CHECK(has_warning(loaded, "attribute 'mass' was a number"));
+    CHECK(!has_warning(loaded, "attribute 'part'"));
+
+    const std::string saved = to_json_text(snapshot(loaded.document));
+    CHECK(saved.find("\"mass\": \"12.5\"") != std::string::npos);
+    CHECK(saved.find("\"count\": \"5\"") != std::string::npos);
+    CHECK(build_document(parse_json_text(saved)).warnings.empty());
+}
+
+TEST(attribute_values_that_are_not_text_or_numbers_are_reported) {
+    for (const char* value : {"true", "null", "[1]", "{}"}) {
+        const std::string attributes = std::string(R"({"x": )") + value + "}";
+        CHECK(throws_at(
+            [&] { (void)parse_json_text(minimal_json(shape_with_attributes(attributes))); },
+            "shapes[0].attributes.x"));
+    }
+}
+
+TEST(an_empty_attribute_value_is_kept) {
+    const FileData data = parse_json_text(
+        minimal_json(shape_with_attributes(R"({"note": ""})")));
+    CHECK(data.shapes.front().attributes.at("note").empty());
+    CHECK(data.shapes.front().numeric_attributes.empty());
 }
 
 TEST(a_whole_document_survives_save_and_load) {
