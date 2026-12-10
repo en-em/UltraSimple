@@ -12,8 +12,8 @@ hidden shapes. There is no CSG: shapes may intersect but are never merged.
 
 Early development. Models can be created, edited with text commands (with
 undo/redo), saved, loaded and evaluated from the command line. Boxes, coordinate
-systems and free-form text attributes are supported so far. Submodels, geometry
-generation and the graphical interface are not built yet.
+systems and free-form text attributes (on the model and on shapes) are supported so
+far. Submodels, geometry generation and the graphical interface are not built yet.
 
 ## Requirements
 
@@ -76,7 +76,8 @@ An interactive session:
 ```
 > param w = 2
 > box top size=(w, 1, 0.1) color=#8b5a2b
-> attr top material = oak
+> attr title = Kitchen table
+> attr top.material = oak
 > cs lifted shift=(0, 0, 0.7)
 > list
 > save
@@ -88,7 +89,8 @@ An interactive session:
 Nothing is written to disk until `save`. A script stops at the first error and reports
 its line number. Deleting something that others depend on asks first in `edit`, and
 needs `delete <name> force` in a script. Attributes are free-form text that UltraSimple
-stores but never interprets. See PROJECT.md for the full language.
+stores but never interprets: `attr key = value` sets one on the model and
+`attr shape.key = value` sets one on a shape. See PROJECT.md for the full language.
 
 Automatic names (`box1`, `CS1`, `param1`) can be changed with a `config.json` in the
 per-user config directory, or with `--config <file>`.

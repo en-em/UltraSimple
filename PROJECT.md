@@ -104,10 +104,11 @@ Only the box can be created from text commands so far.
 ### 3.7 Appearance and attributes
 
 - Shapes have color (`#rrggbb`) and opacity (0 to 1); both can be set from text commands.
-- Shapes (and later submodels) may carry arbitrary attributes: (name, value) pairs. Values
-  are always **text**; UltraSimple never interprets, evaluates or converts them. Names are
-  free-form (not empty, no whitespace, no `=`) and are not namespaced. Attributes are
-  stored, shown by `list` and edited with `attr` and `unattr` (D47, D48).
+- The model itself, its shapes and (later) its submodels may carry arbitrary attributes:
+  (name, value) pairs. Values are always **text**; UltraSimple never interprets, evaluates
+  or converts them. Names are free-form (not empty, no whitespace, no `=`) and are not
+  namespaced; the name of a model attribute also cannot contain a dot. Attributes are
+  stored, shown by `list` and edited with `attr` and `unattr` (D47, D49).
 
 ### 3.8 Persistence
 
@@ -172,15 +173,16 @@ Only the box can be created from text commands so far.
 | D37 | In memory, expressions are held in identity form; the command layer converts names to identity form on input and back to names for display (`to_identity_form`, `to_display_form`) | Implements D26 |
 | D38 | The primitive `cuboid` is renamed `box`; the file value is `"box"`. File format version stays 1 and is changed in place until the first deployment; files with `"cuboid"` or the old `transform` field no longer load | Shorter name; no users yet, so no migration |
 | D39 | A coordinate system stores `shift` and `rotate`, three expressions each, default zero. Rotation order is X, then Y, then Z, in degrees, applied after the shift. `identity` means all zeros and cannot be combined with `shift` or `rotate` | Replaces the opaque `transform` string |
-| D40 | Text command language of §9.1: `param`, `box`, `cs`, `set`, `rename`, `delete`, `move`, `use`, `list`, `undo`, `redo`, `save`, `quit`, `help` (`attr` and `unattr` were added by D48). Names are optional on creation; `param` always needs `=`; blank lines and lines starting with `//` are ignored | Resolves §16 items 1, 3 and 4 |
+| D40 | Text command language of §9.1: `param`, `box`, `cs`, `set`, `rename`, `delete`, `move`, `use`, `list`, `undo`, `redo`, `save`, `quit`, `help` (`attr` and `unattr` were added by D48 and D49). Names are optional on creation; `param` always needs `=`; blank lines and lines starting with `//` are ignored | Resolves §16 items 1, 3 and 4 |
 | D41 | Automatic names are `<prefix><lowest free number>`; the prefixes (`box`, `CS`, `param` by default) come from a per-user `config.json`, overridable with `--config <file>`; an invalid prefix is ignored with a warning | Full-word defaults; users can pick their own |
 | D42 | `edit` is interactive; `run <model> <script>` is not and never prompts. `run` stops at the first error, reports `script:line`, and exits with status 4. Nothing is saved without `save`. No terminal detection | Predictable automation |
 | D43 | Undo and redo restore whole-document snapshots (`snapshot()` / `build_document()`); a command that fails, or leaves a model that does not evaluate, is rolled back the same way. `use` is not part of the history. This replaces the Command-pattern wording of §9 and refines D8 | Documents are small (about 100 shapes); one mechanism covers every edit, including cascading deletes |
 | D44 | `delete X` removes X and everything that cannot exist without it: shapes and child systems placed in a deleted coordinate system, and anything whose expressions reference a deleted entity, transitively. `edit` lists them and asks; `run` fails unless `force` is given. The root coordinate system cannot be deleted. Implements D4 | Never leaves dangling references |
 | D45 | `move <shape> to <cs>` changes only the coordinate system; the shape's local expressions keep their meaning | Simple and predictable |
 | D46 | Color is `#rrggbb` (stored in lower case) and opacity is a number from 0 to 1; both can be set with `box` and `set` | Prepares for graphics |
-| D47 | Attribute values are **text only**. A file that holds a number loads with the number converted to text (its text form as parsed by the JSON library) and a warning; saving always writes text. Booleans, null, arrays and objects are a load error with a path. Opened as undecided and resolved on 9 Dec 2026; supersedes D11 | The user chose text only; one type is simplest to store, edit and show |
-| D48 | Attribute commands: `attr <shape> <key> = <value>` and `unattr <shape> <key>`. The value is the rest of the line after `=`, trimmed; double quotes keep leading or trailing spaces and allow `\"` and `\\`; `""` is an empty value. A key is not empty and has no whitespace or `=`. Values are never evaluated and renames never change them. Only shapes carry attributes for now; submodels get the same commands with submodels. `list` prints attributes under their shape, quoted when needed so the text can be typed back | Plain text round-trips; free-form values need no escaping in the common case |
+| D47 | Attribute values are **text only**. A file that holds a number loads with the number converted to text (its text form as parsed by the JSON library) and a warning; saving always writes text. Booleans, null, arrays and objects are a load error with a path. Opened as undecided and resolved on 9 Dec 2026; supersedes D11. Applies to shape and model attributes (D49) | The user chose text only; one type is simplest to store, edit and show |
+| D48 | First attribute commands, on shapes only: `attr <shape> <key> = <value>` and `unattr <shape> <key>`. The value is the rest of the line after `=`, trimmed; double quotes keep leading or trailing spaces and allow `\"` and `\\`; `""` is an empty value. A key is not empty and has no whitespace or `=`. Values are never evaluated and renames never change them. `list` prints attributes under their shape, quoted when needed so the text can be typed back. The two-word syntax was replaced by D49 on 10 Dec 2026 | Plain text round-trips; free-form values need no escaping in the common case |
+| D49 | The model itself carries attributes too. `attr key = value` and `unattr key` act on the model; `attr shape.key = value` and `unattr shape.key` act on a shape, replacing the two-word form of D48 (the old form is rejected with a hint). The shape is the part before the first dot, so a shape's key may contain dots; a model key cannot. A model attribute may share its name with an entity. In the file the model's attributes are a top-level `attributes` object with the rules of D47; a number there loads with the warning `model: attribute 'k' was a number; it is now text`. `list` shows an `Attributes:` section after the shapes when the model has any. Submodels get the same commands with milestone 7 | Uniform syntax for every holder of attributes; dots are free in shape keys but must stay unambiguous for the model |
 
 ---
 
@@ -189,8 +191,8 @@ Only the box can be created from text commands so far.
 Modules (as built, with the main types):
 
 - `expr/` — lexer, parser, AST, evaluator. **Done.**
-- `core/` — `Document` (entities, name index, tombstones, restore API), `Parameter`,
-  `Shape`, `CoordinateSystem`, `Uuid`, `DependencyGraph`, `ModelEvaluator`,
+- `core/` — `Document` (entities, name index, tombstones, restore API, model attributes),
+  `Parameter`, `Shape`, `CoordinateSystem`, `Uuid`, `DependencyGraph`, `ModelEvaluator`,
   `QualifiedName`, expression-text rewriting. **Done** for the current scope.
 - `io/` — plain-data file mirror (`FileData`), `snapshot()` / `build_document()`,
   atomic file writing, JSON (nlohmann-json). **Done** for format version 1.
@@ -205,9 +207,10 @@ Modules (as built, with the main types):
 
 Key structures:
 
-- `Document` — owns parameters, shapes, coordinate systems and the tombstone list; submodel
-  instances will be added. Entities are held by UUID; names live in an index that tolerates
-  duplicates so hand-edited files load.
+- `Document` — owns parameters, shapes, coordinate systems, the tombstone list and the
+  model's attributes (a sorted map from name to text); submodel instances will be added.
+  Entities are held by UUID; names live in an index that tolerates duplicates so
+  hand-edited files load.
 - `Parameter` — id, name, expression text (identity form), cached value.
 - `Shape` — id, name, type, coordinate system id, dimension and position expressions,
   color, opacity, attributes (a sorted map from name to text).
@@ -281,6 +284,7 @@ remaining cases are decided:
 ```json
 {
   "format_version": 1,
+  "attributes": {"title": "Kitchen table", "version": "1.2"},
   "coordinate_systems": [
     {"id": "00000000000000000000000000000001", "name": "origin", "parent": null,
      "shift": ["0", "0", "0"], "rotate": ["0", "0", "0"]}
@@ -309,11 +313,13 @@ remaining cases are decided:
 - Every cross-reference between entities is a UUID; names are labels only.
 - Expressions are saved in identity form (D27). A name that is unknown or ambiguous at save
   time is saved as written, and the file still loads.
-- The four entity arrays may be absent and then count as empty. Optional shape fields
-  (`position`, `color`, `opacity`, `attributes`) have defaults.
-- Attribute values are JSON strings (D47). A JSON number found in a file is converted to
-  text and the shape loads with a warning; booleans, null, arrays and objects are a load
-  error with the path, for example `shapes[0].attributes.x`.
+- The four entity arrays and the model's `attributes` object may be absent and then count as
+  empty. Optional shape fields (`position`, `color`, `opacity`, `attributes`) have defaults.
+  Saving always writes both `attributes` objects.
+- Attribute values, in the model and in shapes, are JSON strings (D47). A JSON number found
+  in a file is converted to text and the file loads with a warning; booleans, null, arrays
+  and objects are a load error with the path, for example `attributes.x` or
+  `shapes[0].attributes.x`.
 - Coordinate systems may appear in any order.
 - Unknown fields are ignored and not preserved (D31).
 - Cached evaluation results are never saved.
@@ -326,7 +332,7 @@ remaining cases are decided:
 | Duplicate id, empty name, dangling coordinate system or parent, parent cycle, tombstone clashing with a live entity | That entity is skipped with a warning |
 | Duplicate names | Loads; warning asks the user to rename one entity |
 | Wrong dimension or position count | Loads; warning |
-| A number as an attribute value | Loads; converted to text, with a warning per attribute |
+| A number as an attribute value (model or shape) | Loads; converted to text, with a warning per attribute |
 
 A skipped entity is lost if the file is saved over. `edit` and `run` print the warnings and
 say so.
@@ -363,13 +369,14 @@ identifiers (letters, digits, `_`, not starting with a digit). Vectors are writt
 | `set name = expr` | Change a parameter |
 | `set name.field = expr` | Change `width`, `height`, `depth`, `color` or `opacity` of a box |
 | `set name.field = (a, b, c)` | Change `size` or `position` of a box, `shift` or `rotate` of a coordinate system |
-| `attr shape key = value` | Set a text attribute on a shape, replacing any value the key already had (D48) |
-| `unattr shape key` | Remove an attribute; it is an error if the shape has no such key |
+| `attr key = value` | Set a text attribute of the model, replacing any value the key already had (D49) |
+| `attr shape.key = value` | Set a text attribute of a shape; the shape is the part before the first dot |
+| `unattr key`, `unattr shape.key` | Remove an attribute; it is an error if there is no such key |
 | `rename old new` | Rename any entity; expressions keep working |
 | `delete name [force]` | Delete with dependents (D44) |
 | `move shape to cs` | Place a shape in another coordinate system (D45) |
 | `use cs` | Set the working coordinate system for new boxes and systems |
-| `list` | Show coordinate systems, parameters (with values) and shapes with their attributes |
+| `list` | Show coordinate systems, parameters (with values), shapes with their attributes, and the model's attributes |
 | `undo`, `redo` | Step through the history |
 | `save` | Write the model file |
 | `quit` | Leave; `edit` warns once if there are unsaved changes |
@@ -379,10 +386,10 @@ Automatic names: when a name is omitted the new entity is called `<prefix><n>` w
 lowest `n` that is free (`box1`, `CS1`, `param1`). New names must not clash with any existing
 name.
 
-Attribute values: `attr b note = two words` stores `two words`; `attr b note = "  padded  "`
-stores the spaces; `attr b q = "say \"hi\""` stores `say "hi"`; `attr b empty = ""` stores
+Attribute values: `attr title = two words` stores `two words`; `attr b.note = "  padded  "`
+stores the spaces; `attr q = "say \"hi\""` stores `say "hi"`; `attr b.empty = ""` stores
 an empty value. A `//` inside a value is kept, because only a whole line starting with `//` is
-a comment.
+a comment. The old form `attr b mass = 5` is rejected with a hint to write `attr b.mass = 5`.
 
 ### 9.2 Config file (D41)
 
@@ -444,7 +451,7 @@ creates it.
 | 4 | JSON persistence, `@uuid` references | Done (PR 4) |
 | 5 | Identity form on save, command-line tool, PROJECT.md refresh | Done (PR 5) |
 | 6 | **Text commands** to add and manipulate geometry, with undo/redo | Done (box and transforms: PR 6; parser and names: PR 7; session, undo, config: PR 11; `edit`, `run`, docs: PR 12) |
-| 6a | Text attributes on shapes: storage, `attr`, `unattr`, `list` (D47, D48) | Done once PR 13 merges. Submodels get attributes with milestone 7 |
+| 6a | Text attributes on the model and its shapes: storage, `attr`, `unattr`, `list` (D47–D49) | Done once PR 13 merges. Submodels get attributes with milestone 7 |
 | 7 | Submodels: references, overrides, hides, reload prompt | Next |
 | 8 | Geometry generation (meshes, 4x4 transforms) | After 7 |
 | 9 | Graphics: viewport, camera, GUI panels and sliders | After 8 |
@@ -462,11 +469,11 @@ creates it.
 
 ## 14. Status
 
-- Milestones 1–6 are complete. Milestone 6a (text attributes) is complete once PR 13 merges.
+- Milestones 1–6 are complete. Milestone 6a (text attributes on the model and its shapes) is
+  complete once PR 13 merges.
 - A model can be created, edited with text commands (boxes, coordinate systems, parameters,
   color, opacity and text attributes), undone, saved, loaded and evaluated from the command
-  line. CI passes on Linux and Windows for PR 13; the macOS job was still queued when this
-  was written.
+  line. CI passes on Linux, Windows and macOS for PR 13.
 - Next: milestone 7, submodels.
 
 ---
@@ -490,8 +497,8 @@ creates it.
 ## 16. Open design questions (TODO design)
 
 Resolved for milestone 6 (see D38–D46): command grammar, coordinate-system transforms,
-naming and the working coordinate system. Resolved for milestone 6a (D47, D48): the
-attribute value type and the attribute commands.
+naming and the working coordinate system. Resolved for milestone 6a (D47–D49): the
+attribute value type, the attribute commands and attributes on the model.
 
 Still open:
 
@@ -521,6 +528,9 @@ Still open:
 - `edit` has no line editing or history; it reads plain lines.
 - A number converted to an attribute value keeps the JSON library's text form, so `1e3` in a
   file becomes `1000.0`.
-- Only shapes carry attributes; coordinate systems and parameters do not.
+- Only the model and its shapes carry attributes; coordinate systems and parameters do not.
+- A model attribute whose name contains a dot, which only a hand-edited file can hold, loads
+  but cannot be edited with `attr` or `unattr`, because `a.b` names attribute `b` of shape
+  `a`.
 - `json_format.cpp` is the only code that touches nlohmann-json for model files; the config
   reader in `cmd/config.cpp` also uses it.
