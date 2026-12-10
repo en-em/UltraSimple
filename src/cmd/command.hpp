@@ -49,19 +49,21 @@ struct SetCommand {
     bool operator==(const SetCommand&) const = default;
 };
 
-// attr shape key = value
+// attr key = value             (an attribute of the model; shape is empty)
+// attr shape.key = value       (an attribute of a shape)
 // The value is plain text, never an expression. It is the rest of the line after '=',
-// trimmed; double quotes (with \" and \\ escapes) keep leading and trailing spaces.
+// trimmed; double quotes (with backslash escapes for a quote and a backslash) keep
+// leading and trailing spaces.
 struct AttrCommand {
-    std::string shape;
+    std::optional<std::string> shape;
     std::string key;
     std::string value;
     bool operator==(const AttrCommand&) const = default;
 };
 
-// unattr shape key
+// unattr key | unattr shape.key
 struct UnattrCommand {
-    std::string shape;
+    std::optional<std::string> shape;
     std::string key;
     bool operator==(const UnattrCommand&) const = default;
 };

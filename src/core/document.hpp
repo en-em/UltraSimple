@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -58,6 +59,20 @@ public:
         return coordinate_systems_;
     }
 
+    // --- Attributes of the model itself ---
+    // Free-form name and text value pairs, sorted by name. They are stored and
+    // edited but never interpreted or evaluated. Shapes carry their own.
+    [[nodiscard]] const std::map<std::string, std::string>& attributes() const noexcept {
+        return attributes_;
+    }
+
+    void set_attribute(std::string key, std::string value) {
+        attributes_.insert_or_assign(std::move(key), std::move(value));
+    }
+
+    // Returns false if there was no attribute with that name.
+    bool remove_attribute(const std::string& key) { return attributes_.erase(key) > 0; }
+
     // --- Restoring saved entities (the caller supplies the identity) ---
     // These throw DocumentError if the id is nil, already in use, or
     // tombstoned, or if a referenced entity does not exist.
@@ -111,6 +126,7 @@ private:
     std::vector<Uuid> shapes_;
     std::vector<Uuid> coordinate_systems_;
     std::vector<Tombstone> tombstones_;
+    std::map<std::string, std::string> attributes_;
     std::string default_coordinate_system_;
     Uuid default_coordinate_system_id_;
 };

@@ -42,6 +42,7 @@ std::vector<std::string> identity_form(const core::Document& document,
 
 FileData snapshot(const core::Document& document) {
     FileData data;
+    data.attributes = document.attributes();
 
     for (const core::Uuid& id : document.coordinate_system_ids()) {
         const core::CoordinateSystem* system = document.coordinate_system(id);
@@ -96,6 +97,13 @@ LoadResult build_document(const FileData& data) {
     const auto warn = [&result](const std::string& where, const std::string& message) {
         result.warnings.push_back(where + ": " + message);
     };
+
+    for (const auto& [key, value] : data.attributes) {
+        document.set_attribute(key, value);
+    }
+    for (const std::string& key : data.numeric_attributes) {
+        warn("model", "attribute '" + key + "' was a number; it is now text");
+    }
 
     // Coordinate systems may be listed in any order, so retry until a pass
     // makes no progress. What remains has a missing parent or sits in a cycle.

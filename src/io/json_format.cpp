@@ -1,5 +1,6 @@
 #include "io/json_format.hpp"
 
+#include <map>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -17,6 +18,14 @@ json strings_to_json(const std::vector<std::string>& values) {
         array.push_back(value);
     }
     return array;
+}
+
+json attributes_to_json(const std::map<std::string, std::string>& attributes) {
+    json object = json::object();
+    for (const auto& [key, value] : attributes) {
+        object[key] = value;
+    }
+    return object;
 }
 
 // ---- reading ----
@@ -69,6 +78,27 @@ std::vector<std::string> string_array(const json& value, const std::string& path
         result.push_back(string_value(value[i], at(path, i)));
     }
     return result;
+}
+
+// Reads an attributes object, for a shape or for the model. Numbers become
+// text and their names are recorded so that loading can warn.
+void read_attributes(const json& value, const std::string& path,
+                     std::map<std::string, std::string>& attributes,
+                     std::vector<std::string>& numeric) {
+    if (!value.is_object()) {
+        fail(path, "expected an object");
+    }
+    for (const auto& item : value.items()) {
+        const std::string item_path = join(path, item.key());
+        if (item.value().is_string()) {
+            attributes[item.key()] = item.value().get<std::string>();
+        } else if (item.value().is_number()) {
+            attributes[item.key()] = item.value().dump();
+            numeric.push_back(item.key());
+        } else {
+            fail(item_path, "attribute values must be text (numbers are converted to text)");
+        }
+    }
 }
 
 const json* optional_array(const json& root, const std::string& key) {
@@ -130,22 +160,8 @@ ShapeData read_shape(const json& value, const std::string& path) {
         data.opacity = opacity->get<double>();
     }
     if (const json* attributes = find_member(value, path, "attributes"); attributes != nullptr) {
-        const std::string attributes_path = join(path, "attributes");
-        if (!attributes->is_object()) {
-            fail(attributes_path, "expected an object");
-        }
-        for (const auto& item : attributes->items()) {
-            const std::string item_path = join(attributes_path, item.key());
-            if (item.value().is_string()) {
-                data.attributes[item.key()] = item.value().get<std::string>();
-            } else if (item.value().is_number()) {
-                // Older files and hand edits may hold numbers; keep them as text.
-                data.attributes[item.key()] = item.value().dump();
-                data.numeric_attributes.push_back(item.key());
-            } else {
-                fail(item_path, "attribute values must be text (numbers are converted to text)");
-            }
-        }
+        read_attributes(*attributes, join(path, "attributes"), data.attributes,
+                        data.numeric_attributes);
     }
     return data;
 }
@@ -163,6 +179,7 @@ TombstoneData read_tombstone(const json& value, const std::string& path) {
 std::string to_json_text(const FileData& data) {
     json root = json::object();
     root["format_version"] = data.format_version;
+    root["attributes"] = attributes_to_json(data.attributes);
 
     json systems = json::array();
     for (const auto& entry : data.coordinate_systems) {
@@ -197,11 +214,7 @@ std::string to_json_text(const FileData& data) {
         item["position"] = strings_to_json(entry.position);
         item["color"] = entry.color;
         item["opacity"] = entry.opacity;
-        json attributes = json::object();
-        for (const auto& [key, value] : entry.attributes) {
-            attributes[key] = value;
-        }
-        item["attributes"] = std::move(attributes);
+        item["attributes"] = attributes_to_json(entry.attributes);
         shapes.push_back(std::move(item));
     }
     root["shapes"] = std::move(shapes);
@@ -240,6 +253,9 @@ FileData parse_json_text(std::string_view text) {
                                    std::to_string(kFormatVersion) + ")");
     }
 
+    if (const json* attributes = find_member(root, "", "attributes"); attributes != nullptr) {
+        read_attributes(*attributes, "attributes", data.attributes, data.numeric_attributes);
+    }
     if (const json* array = optional_array(root, "coordinate_systems")) {
         for (std::size_t i = 0; i < array->size(); ++i) {
             data.coordinate_systems.push_back(

@@ -79,6 +79,9 @@ struct FileData {
     std::vector<ParameterData> parameters;
     std::vector<ShapeData> shapes;
     std::vector<TombstoneData> tombstones;
+    // Attributes of the model itself, with the same rules as the shapes' ones.
+    std::map<std::string, std::string> attributes;
+    std::vector<std::string> numeric_attributes;
     bool operator==(const FileData&) const = default;
 };
 
