@@ -43,6 +43,7 @@ add_library(ultrasimple_io
 target_link_libraries(ultrasimple_io PUBLIC ultrasimple_core nlohmann_json::nlohmann_json)
 
 add_library(ultrasimple_cmd
+    src/cmd/attribute_text.cpp
     src/cmd/command_parser.cpp
     src/cmd/name_generator.cpp
 )
@@ -52,6 +53,7 @@ add_library(ultrasimple_session
     src/cmd/appearance.cpp
     src/cmd/config.cpp
     src/cmd/session.cpp
+    src/cmd/session_attributes.cpp
 )
 target_link_libraries(ultrasimple_session PUBLIC ultrasimple_cmd ultrasimple_io nlohmann_json::nlohmann_json)
 
@@ -76,6 +78,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
     add_executable(ultrasimple_tests
         tests/test_main.cpp
         tests/appearance_tests.cpp
+        tests/attribute_tests.cpp
         tests/expr_tests.cpp
         tests/dependency_tests.cpp
         tests/cli_tests.cpp

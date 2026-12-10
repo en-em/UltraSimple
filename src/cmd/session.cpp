@@ -6,6 +6,7 @@
 #include <variant>
 
 #include "cmd/appearance.hpp"
+#include "cmd/attribute_text.hpp"
 #include "cmd/command_parser.hpp"
 #include "core/evaluator.hpp"
 #include "core/expression_text.hpp"
@@ -143,6 +144,8 @@ const char* const kHelpText =
     "  cs [name] [parent=cs] [identity | shift=(x, y, z) rotate=(rx, ry, rz)]\n"
     "  set target = expression        (target: param, or name.field)\n"
     "  set name.field = (e1, e2, e3)  (vector fields: size, position, shift, rotate)\n"
+    "  attr [shape.]key = value       (free text; \"...\" keeps leading or trailing spaces)\n"
+    "  unattr [shape.]key             (no shape: an attribute of the model)\n"
     "  rename old new\n"
     "  delete name [force]\n"
     "  move shape to cs\n"
@@ -516,6 +519,16 @@ Outcome Session::run(const ListCommand&) {
             << " position=" << shown_vector(document_, shape->position())
             << " color=" << shape->color() << " opacity=" << format_number(shape->opacity())
             << '\n';
+        for (const auto& [key, value] : shape->attributes()) {
+            out << "    " << key << " = " << format_attribute_value(value) << '\n';
+        }
+    }
+
+    if (!document_.attributes().empty()) {
+        out << "Attributes:\n";
+        for (const auto& [key, value] : document_.attributes()) {
+            out << "  " << key << " = " << format_attribute_value(value) << '\n';
+        }
     }
 
     std::string text = out.str();

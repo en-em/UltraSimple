@@ -58,7 +58,11 @@ struct ShapeData {
     std::vector<std::string> position{"0", "0", "0"};
     std::string color{"#cccccc"};
     double opacity{1.0};
-    std::map<std::string, core::Shape::AttributeValue> attributes;
+    // Attribute values are always text. Files may hold numbers (older files and
+    // hand edits); the reader converts them to text and lists their names in
+    // numeric_attributes so that loading can warn. Saving always writes text.
+    std::map<std::string, std::string> attributes;
+    std::vector<std::string> numeric_attributes;
     bool operator==(const ShapeData&) const = default;
 };
 
@@ -75,6 +79,9 @@ struct FileData {
     std::vector<ParameterData> parameters;
     std::vector<ShapeData> shapes;
     std::vector<TombstoneData> tombstones;
+    // Attributes of the model itself, with the same rules as the shapes' ones.
+    std::map<std::string, std::string> attributes;
+    std::vector<std::string> numeric_attributes;
     bool operator==(const FileData&) const = default;
 };
 
