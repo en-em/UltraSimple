@@ -74,7 +74,9 @@ Only the box can be created from text commands so far.
 
 ### 3.5 Hierarchy and submodels
 
-- A model may include another model as a subobject **by reference** (relative path).
+- A model may include another model as a subobject **by reference** (relative path). The
+  path is relative to the folder of the container's file, never to the current working
+  directory (D50).
 - The container holds a copy of the submodel's **regenerated geometry**, not its full
   symbolic model. The copy may differ from the original because of parameter overrides.
 - The container may override parameters of the contained model and selectively hide shapes.
@@ -84,6 +86,8 @@ Only the box can be created from text commands so far.
 - **Overrides apply only to immediate children.** A model may not override parameters of
   a grandchild or deeper descendant.
 - A submodel may refer to its own children but never to its parent (see D30).
+- A submodel whose file is missing or invalid stays in the container as **unresolved**; it is
+  kept and saved, never dropped (D51).
 - Changes on disk are tracked **per session** only (open documents). If a referenced file
   changes on disk, prompt the user to reload; never silently update and never overwrite.
 - Live file watching / reload UX is deferred (see §14).
@@ -183,6 +187,8 @@ Only the box can be created from text commands so far.
 | D47 | Attribute values are **text only**. A file that holds a number loads with the number converted to text (its text form as parsed by the JSON library) and a warning; saving always writes text. Booleans, null, arrays and objects are a load error with a path. Opened as undecided and resolved on 9 Dec 2026; supersedes D11. Applies to shape and model attributes (D49) | The user chose text only; one type is simplest to store, edit and show |
 | D48 | First attribute commands, on shapes only: `attr <shape> <key> = <value>` and `unattr <shape> <key>`. The value is the rest of the line after `=`, trimmed; double quotes keep leading or trailing spaces and allow `\"` and `\\`; `""` is an empty value. A key is not empty and has no whitespace or `=`. Values are never evaluated and renames never change them. `list` prints attributes under their shape, quoted when needed so the text can be typed back. The two-word syntax was replaced by D49 on 10 Dec 2026 | Plain text round-trips; free-form values need no escaping in the common case |
 | D49 | The model itself carries attributes too. `attr key = value` and `unattr key` act on the model; `attr shape.key = value` and `unattr shape.key` act on a shape, replacing the two-word form of D48 (the old form is rejected with a hint). The shape is the part before the first dot, so a shape's key may contain dots; a model key cannot. A model attribute may share its name with an entity. In the file the model's attributes are a top-level `attributes` object with the rules of D47; a number there loads with the warning `model: attribute 'k' was a number; it is now text`. `list` shows an `Attributes:` section after the shapes when the model has any. Submodels get the same commands with milestone 7 | Uniform syntax for every holder of attributes; dots are free in shape keys but must stay unambiguous for the model |
+| D50 | Adding a submodel: `sub <name> [<path>] [in=<cs>]` (section 9.3). The name is required and must be unique. If the path is omitted it is `<name>.usm`; a path that is given is used exactly as written. **A relative path is resolved against the folder of the container's file, never the current working directory**; the container file is made absolute once when it is opened, so `edit` and `run` agree wherever they are started. The path is stored as written with `\` turned into `/`; absolute paths, drive letters and empty paths are rejected; `..` is allowed. The path may be quoted like an attribute value. The instance sits at the origin of the coordinate system given by `in=` (default: the working one); offsets and rotations come from a coordinate system. Decided 10 Dec 2026 | Folder-portable hierarchies (D6); the same result from any shell folder; one placement mechanism |
+| D51 | A submodel whose file is missing, unreadable, invalid or cyclic is kept as **unresolved**: it stays in the container with its name, path and coordinate system, it is saved unchanged, and loading prints a warning that names the path and the reason. It contributes no geometry and cannot be overridden or referred to until it resolves. The `sub` command itself still fails if the file cannot be loaded and evaluated. The reload prompt (D15) is the way to resolve it. Decided 10 Dec 2026; refines D32 for submodels | Saving a container must never lose an instance because a file was moved |
 
 ---
 
@@ -208,9 +214,9 @@ Modules (as built, with the main types):
 Key structures:
 
 - `Document` — owns parameters, shapes, coordinate systems, the tombstone list and the
-  model's attributes (a sorted map from name to text); submodel instances will be added.
-  Entities are held by UUID; names live in an index that tolerates duplicates so
-  hand-edited files load.
+  model's attributes (a sorted map from name to text); submodel instances will be added
+  (section 9.3). Entities are held by UUID; names live in an index that tolerates
+  duplicates so hand-edited files load.
 - `Parameter` — id, name, expression text (identity form), cached value.
 - `Shape` — id, name, type, coordinate system id, dimension and position expressions,
   color, opacity, attributes (a sorted map from name to text).
@@ -306,7 +312,8 @@ remaining cases are decided:
 }
 ```
 
-(Real ids are random UUIDv4 values.) Submodels are not part of version 1.
+(Real ids are random UUIDv4 values.) Submodels are not yet part of the file; the planned
+`submodels` array is described in section 9.3.
 
 ### 8.1 Rules
 
@@ -335,7 +342,8 @@ remaining cases are decided:
 | A number as an attribute value (model or shape) | Loads; converted to text, with a warning per attribute |
 
 A skipped entity is lost if the file is saved over. `edit` and `run` print the warnings and
-say so.
+say so. (Submodels follow D51 instead: an unreadable child leaves an unresolved instance, not
+a skipped one.)
 
 **TODO (design):** schema migration policy for future format versions.
 
@@ -381,6 +389,7 @@ identifiers (letters, digits, `_`, not starting with a digit). Vectors are writt
 | `save` | Write the model file |
 | `quit` | Leave; `edit` warns once if there are unsaved changes |
 | `help` | Show the command summary |
+| `sub name [path] [in=cs]` | **Planned (milestone 7, D50).** Add a submodel; see section 9.3 |
 
 Automatic names: when a name is omitted the new entity is called `<prefix><n>` with the
 lowest `n` that is free (`box1`, `CS1`, `param1`). New names must not clash with any existing
@@ -398,6 +407,48 @@ Location: `%APPDATA%/UltraSimple/config.json` (Windows), `~/Library/Application
 Support/UltraSimple/config.json` (macOS), otherwise `$XDG_CONFIG_HOME` or `~/.config`, then
 `ultrasimple/config.json`. `--config <file>` replaces it and must exist. An invalid prefix, a
 value that is not a string, or an unknown key is ignored with a warning.
+
+### 9.3 Submodels: `sub` (design, D50 and D51; not built yet)
+
+```
+sub <name> [<path>] [in=<cs>]
+```
+
+- **name** — required; a plain identifier, unique among all entities. It is the handle for the
+  later override, hide and reference syntax (`name.param`).
+- **path** — optional. If omitted it is `<name>.usm` (`sub leg` means `leg.usm`). A given path is
+  used as written; no suffix is added. It may be quoted like an attribute value, so
+  `sub leg "parts/oak leg.usm"` works.
+- **in=cs** — optional; defaults to the working coordinate system. The instance sits at that
+  system's origin. To offset or rotate it, create a coordinate system and place the submodel
+  there.
+
+Path rules:
+
+- A relative path is relative to the folder of the container's `.usm` file, never to the
+  current working directory. The container file is made absolute once, when it is opened.
+  The shell's tab-completion works from the working directory and can differ from the
+  container's folder.
+- The path is stored as written, with `\` turned into `/`.
+- Absolute paths, drive letters and empty paths are errors. `..` is allowed.
+
+What `sub` checks. It fails and changes nothing if the file is missing or is not a valid model,
+if the child does not evaluate on its own, if the child would include the container directly or
+through other submodels (detected by canonical file path along the chain), or if the name is
+taken.
+
+What is stored. The file gets an optional top-level `submodels` array, empty by default; the
+format stays version 1 (D38). Each entry has `id`, `name`, `path` (as written) and
+`coordinate_system`; the `overrides` and `hidden` lists arrive with their commands. Tombstones
+gain the kind `submodel`. Undo restores the instance record. The child's geometry is
+regenerated and never saved (D14). `list` shows, for example,
+`leg (submodel) -> leg.usm in CS1`, and `leg (submodel, unresolved: file not found)` when the
+file cannot be loaded.
+
+Unresolved instances (D51). A container with a missing or unreadable child loads with a
+warning, keeps the instance and saves it unchanged. An unresolved instance has no geometry, and
+it cannot be overridden or referred to; an expression that mentions it is an error that says
+so. It resolves again through the reload prompt (D15).
 
 ---
 
@@ -451,8 +502,8 @@ creates it.
 | 4 | JSON persistence, `@uuid` references | Done (PR 4) |
 | 5 | Identity form on save, command-line tool, PROJECT.md refresh | Done (PR 5) |
 | 6 | **Text commands** to add and manipulate geometry, with undo/redo | Done (box and transforms: PR 6; parser and names: PR 7; session, undo, config: PR 11; `edit`, `run`, docs: PR 12) |
-| 6a | Text attributes on the model and its shapes: storage, `attr`, `unattr`, `list` (D47–D49) | Done once PR 13 merges. Submodels get attributes with milestone 7 |
-| 7 | Submodels: references, overrides, hides, reload prompt | Next |
+| 6a | Text attributes on the model and its shapes: storage, `attr`, `unattr`, `list` (D47–D49) | Done (PR 13) |
+| 7 | Submodels: references, overrides, hides, reload prompt | Next; `sub` designed (D50, D51), overrides, hides and references not yet |
 | 8 | Geometry generation (meshes, 4x4 transforms) | After 7 |
 | 9 | Graphics: viewport, camera, GUI panels and sliders | After 8 |
 | 10 | Polish: attributes UI, colors, opacity, config file | Last |
@@ -469,12 +520,13 @@ creates it.
 
 ## 14. Status
 
-- Milestones 1–6 are complete. Milestone 6a (text attributes on the model and its shapes) is
-  complete once PR 13 merges.
+- Milestones 1–6 and 6a are complete; PR 13 (text attributes on the model and its shapes) is
+  merged.
 - A model can be created, edited with text commands (boxes, coordinate systems, parameters,
   color, opacity and text attributes), undone, saved, loaded and evaluated from the command
-  line. CI passes on Linux, Windows and macOS for PR 13.
-- Next: milestone 7, submodels.
+  line.
+- Next: milestone 7, submodels. The `sub` command is designed (section 9.3); overrides, hides,
+  nested references and the reload prompt still need design.
 
 ---
 
@@ -487,6 +539,7 @@ creates it.
 - [X] Preferred application name — UltraSimple.
 - [X] Decide whether GUIDs are UUIDv4 or short random strings — UUIDv4 (D25).
 - [X] Decide whether attribute values are text or may be numbers too — text only (D47).
+- [X] Decide the `sub` syntax, path base and unresolved children — D50, D51.
 
 ### Remaining
 
@@ -498,7 +551,8 @@ creates it.
 
 Resolved for milestone 6 (see D38–D46): command grammar, coordinate-system transforms,
 naming and the working coordinate system. Resolved for milestone 6a (D47–D49): the
-attribute value type, the attribute commands and attributes on the model.
+attribute value type, the attribute commands and attributes on the model. Resolved for
+milestone 7 so far (D50, D51): the `sub` command, the path base and unresolved children.
 
 Still open:
 
@@ -508,8 +562,14 @@ Still open:
 3. **Other primitives.** Only `box` can be created from text commands.
 4. **Grammar document.** An EBNF for expressions and commands, and a fixed error message
    format (§7.2 TODO).
-5. **Attributes on submodels.** Same commands as for shapes; decide with milestone 7 how a
-   container shows and overrides the attributes of a contained model.
+5. **Attributes on submodels.** Same commands as for shapes; decide how a container shows and
+   overrides the attributes of a contained model.
+6. **Override and hide commands.** The syntax for overriding a child's parameters and hiding
+   its shapes, and how `list` shows them.
+7. **Removing and replacing submodels.** `delete` already covers removal with dependents (D44);
+   decide whether a command can change the path of an existing instance.
+8. **Reload prompt.** How `edit` and `run` detect and resolve a changed or unresolved child
+   (D15, D19, D51).
 
 ---
 
