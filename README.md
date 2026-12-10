@@ -111,4 +111,10 @@ current status.
 
 ## License
 
-TBD.
+UltraSimple is released under the [MIT License](LICENSE).
+
+Parts of this project were written with the help of AI tools. Whether AI-generated
+material is protected by copyright depends on the jurisdiction. In some, including the
+United States, material without sufficient human authorship may not be protected and may
+be in the public domain. The MIT License applies to the extent copyright exists in this
+work. This note does not change the license terms.
