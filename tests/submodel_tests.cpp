@@ -316,7 +316,8 @@ TEST(sub_refuses_bad_arguments) {
 }
 
 TEST(sub_needs_a_model_file) {
-    Session session(core::Document(), std::filesystem::path());
+    const std::filesystem::path no_file;
+    Session session(core::Document(), no_file);
     const Outcome outcome = bad(session, "sub leg");
     CHECK(contains(outcome.message, "no file"));
 }
