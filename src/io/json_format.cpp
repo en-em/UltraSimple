@@ -166,6 +166,15 @@ ShapeData read_shape(const json& value, const std::string& path) {
     return data;
 }
 
+SubmodelData read_submodel(const json& value, const std::string& path) {
+    SubmodelData data;
+    data.id = required_string(value, path, "id");
+    data.name = required_string(value, path, "name");
+    data.path = required_string(value, path, "path");
+    data.coordinate_system = required_string(value, path, "coordinate_system");
+    return data;
+}
+
 TombstoneData read_tombstone(const json& value, const std::string& path) {
     TombstoneData data;
     data.id = required_string(value, path, "id");
@@ -219,6 +228,17 @@ std::string to_json_text(const FileData& data) {
     }
     root["shapes"] = std::move(shapes);
 
+    json submodels = json::array();
+    for (const auto& entry : data.submodels) {
+        json item = json::object();
+        item["id"] = entry.id;
+        item["name"] = entry.name;
+        item["path"] = entry.path;
+        item["coordinate_system"] = entry.coordinate_system;
+        submodels.push_back(std::move(item));
+    }
+    root["submodels"] = std::move(submodels);
+
     json tombstones = json::array();
     for (const auto& entry : data.tombstones) {
         json item = json::object();
@@ -270,6 +290,11 @@ FileData parse_json_text(std::string_view text) {
     if (const json* array = optional_array(root, "shapes")) {
         for (std::size_t i = 0; i < array->size(); ++i) {
             data.shapes.push_back(read_shape((*array)[i], at("shapes", i)));
+        }
+    }
+    if (const json* array = optional_array(root, "submodels")) {
+        for (std::size_t i = 0; i < array->size(); ++i) {
+            data.submodels.push_back(read_submodel((*array)[i], at("submodels", i)));
         }
     }
     if (const json* array = optional_array(root, "tombstones")) {

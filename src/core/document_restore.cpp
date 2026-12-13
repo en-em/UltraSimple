@@ -66,6 +66,24 @@ void Document::restore_shape(Uuid id, std::string name, PrimitiveType type,
     entities_.emplace(id, Entry{std::move(shape), EntityKind::Shape});
 }
 
+void Document::restore_submodel(Uuid id, std::string name, std::string path,
+                                const Uuid& coordinate_system_id) {
+    require_usable_id(*this, id);
+    check_name_available(name);
+    if (path.empty()) {
+        throw DocumentError(DocumentErrorKind::InvalidArgument, "path must not be empty");
+    }
+    if (coordinate_system(coordinate_system_id) == nullptr) {
+        throw DocumentError(DocumentErrorKind::UnknownEntity,
+                            "coordinate system " + coordinate_system_id.str() + " not found");
+    }
+    auto instance =
+        std::make_unique<Submodel>(id, std::move(name), std::move(path), coordinate_system_id);
+    register_name(*instance);
+    submodels_.push_back(id);
+    entities_.emplace(id, Entry{std::move(instance), EntityKind::Submodel});
+}
+
 void Document::restore_tombstone(Tombstone tombstone) {
     require_usable_id(*this, tombstone.id);
     tombstones_.push_back(std::move(tombstone));
