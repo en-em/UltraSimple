@@ -185,8 +185,13 @@ Session Session::open(const std::filesystem::path& file, NamePrefixes prefixes) 
     try {
         const std::string text = io::read_text_file(file);
         io::LoadResult loaded = io::build_document(io::parse_json_text(text));
-        return Session(std::move(loaded.document), file, std::move(prefixes),
-                       std::move(loaded.warnings));
+        Session session(std::move(loaded.document), file, std::move(prefixes),
+                        std::move(loaded.warnings));
+        for (const UnresolvedSubmodel& item : session.unresolved_submodels()) {
+            session.load_warnings_.push_back("submodel '" + item.name + "': " + item.path + ": " +
+                                             item.reason);
+        }
+        return session;
     } catch (const std::exception& error) {
         throw SessionError(file.string() + ": " + error.what());
     }
@@ -270,6 +275,7 @@ Outcome Session::edit(const std::function<std::string()>& apply) {
     const core::Uuid current_before = current_;
     try {
         std::string message = apply();
+        reject_new_references_to_unresolved(before);
         core::ModelEvaluator evaluator(document_);
         const core::EvaluationReport report = evaluator.evaluate();
         if (!report.ok()) {
@@ -552,11 +558,19 @@ Outcome Session::run(const ListCommand&) {
     }
 
     if (document_.submodel_count() > 0) {
+        const std::vector<UnresolvedSubmodel> unresolved = unresolved_submodels();
         out << "Submodels:\n";
         for (const core::Uuid& id : document_.submodel_ids()) {
             const core::Submodel* instance = document_.submodel(id);
             const core::NamedEntity* system = document_.entity(instance->coordinate_system());
-            out << "  " << instance->name() << " (submodel) -> " << instance->path() << " in "
+            std::string note;
+            for (const UnresolvedSubmodel& item : unresolved) {
+                if (item.id == id) {
+                    note = ", unresolved: " + item.reason;
+                }
+            }
+            out << "  " << instance->name() << " (submodel" << note << ") -> "
+                << instance->path() << " in "
                 << (system != nullptr ? system->name() : std::string("?")) << '\n';
         }
     }

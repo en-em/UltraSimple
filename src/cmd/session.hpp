@@ -11,6 +11,7 @@
 
 #include "cmd/command.hpp"
 #include "cmd/name_generator.hpp"
+#include "cmd/submodel_check.hpp"
 #include "core/document.hpp"
 #include "core/uuid.hpp"
 #include "io/file_data.hpp"
@@ -51,7 +52,7 @@ class Session {
 public:
     // Opens an existing file. Throws SessionError if it cannot be read or is
     // not a valid model. Problems that did not stop loading are in
-    // load_warnings().
+    // load_warnings(); that includes submodels whose files cannot be used.
     [[nodiscard]] static Session open(const std::filesystem::path& file,
                                       NamePrefixes prefixes = {});
 
@@ -82,6 +83,11 @@ public:
         return base_directory_;
     }
 
+    // The submodels whose files cannot be used right now, with the reason. The
+    // files are read each time, so the answer follows changes on disk. Empty
+    // when the session has no file.
+    [[nodiscard]] std::vector<UnresolvedSubmodel> unresolved_submodels() const;
+
 private:
     Outcome run(const ParamCommand& command);
     Outcome run(const BoxCommand& command);
@@ -104,6 +110,10 @@ private:
     // Runs `apply` as one undoable change. `apply` returns the message to show
     // and throws std::exception to refuse.
     Outcome edit(const std::function<std::string()>& apply);
+
+    // Throws if the edit just made added an expression that refers to an
+    // unresolved submodel. `before` is the model before the edit.
+    void reject_new_references_to_unresolved(const io::FileData& before) const;
 
     void restore(const io::FileData& data);
     [[nodiscard]] core::Uuid root_coordinate_system() const;

@@ -56,6 +56,7 @@ add_library(ultrasimple_session
     src/cmd/session.cpp
     src/cmd/session_attributes.cpp
     src/cmd/session_submodels.cpp
+    src/cmd/submodel_check.cpp
 )
 target_link_libraries(ultrasimple_session PUBLIC ultrasimple_cmd ultrasimple_io nlohmann_json::nlohmann_json)
 
@@ -100,6 +101,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/snapshot_tests.cpp
         tests/submodel_tests.cpp
         tests/transform_tests.cpp
+        tests/unresolved_submodel_tests.cpp
         tests/uuid_reference_tests.cpp
     )
     target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_app)
