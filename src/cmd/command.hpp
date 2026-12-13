@@ -41,6 +41,16 @@ struct CoordinateSystemCommand {
     bool operator==(const CoordinateSystemCommand&) const = default;
 };
 
+// sub name [path] [in=coordinate_system]
+// `path` is the text as typed (a quoted path is unquoted); when it is absent the
+// path is "<name>.usm". It is relative to the folder of the model's file.
+struct SubCommand {
+    std::string name;
+    std::optional<std::string> path;
+    std::optional<std::string> in;
+    bool operator==(const SubCommand&) const = default;
+};
+
 // set target = expression      (target: name or name.field)
 // set target = (e1, e2, e3)    (for vector fields such as position, size, shift, rotate)
 struct SetCommand {
@@ -111,8 +121,9 @@ struct HelpCommand {
 };
 
 using Command =
-    std::variant<ParamCommand, BoxCommand, CoordinateSystemCommand, SetCommand, AttrCommand,
-                 UnattrCommand, RenameCommand, DeleteCommand, MoveCommand, UseCommand, ListCommand,
-                 UndoCommand, RedoCommand, SaveCommand, QuitCommand, HelpCommand>;
+    std::variant<ParamCommand, BoxCommand, CoordinateSystemCommand, SubCommand, SetCommand,
+                 AttrCommand, UnattrCommand, RenameCommand, DeleteCommand, MoveCommand,
+                 UseCommand, ListCommand, UndoCommand, RedoCommand, SaveCommand, QuitCommand,
+                 HelpCommand>;
 
 }  // namespace ultrasimple::cmd
