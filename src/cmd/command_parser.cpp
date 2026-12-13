@@ -355,6 +355,86 @@ CoordinateSystemCommand parse_cs(std::string_view rest) {
     return command;
 }
 
+// A word of a 'sub' command: plain, or in double quotes (a backslash before a
+// quote or before another backslash stands for that character).
+struct SubWord {
+    std::string text;
+    bool quoted{false};
+};
+
+std::vector<SubWord> split_sub_words(std::string_view text) {
+    std::vector<SubWord> words;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        if (is_space(text[i])) {
+            ++i;
+            continue;
+        }
+        SubWord word;
+        if (text[i] == '"') {
+            word.quoted = true;
+            ++i;
+            bool closed = false;
+            while (i < text.size()) {
+                const char c = text[i];
+                if (c == '\\' && i + 1 < text.size() && (text[i + 1] == '"' || text[i + 1] == '\\')) {
+                    word.text += text[i + 1];
+                    i += 2;
+                } else if (c == '"') {
+                    closed = true;
+                    ++i;
+                    break;
+                } else {
+                    word.text += c;
+                    ++i;
+                }
+            }
+            if (!closed) {
+                fail("sub", "missing closing quote");
+            }
+            if (i < text.size() && !is_space(text[i])) {
+                fail("sub", "unexpected text after the closing quote");
+            }
+        } else {
+            while (i < text.size() && !is_space(text[i])) {
+                word.text += text[i];
+                ++i;
+            }
+        }
+        words.push_back(std::move(word));
+    }
+    return words;
+}
+
+SubCommand parse_sub(std::string_view rest) {
+    const std::string usage = "usage: sub name [path] [in=coordinate_system]";
+    const std::vector<SubWord> words = split_sub_words(rest);
+    if (words.empty()) {
+        fail("sub", usage);
+    }
+    if (words[0].quoted) {
+        fail("sub", "the name must not be in quotes (" + usage + ")");
+    }
+    check_name("sub", words[0].text);
+
+    SubCommand command;
+    command.name = words[0].text;
+    for (std::size_t i = 1; i < words.size(); ++i) {
+        const SubWord& word = words[i];
+        if (!word.quoted && word.text.compare(0, 3, "in=") == 0) {
+            if (command.in) fail("sub", "in given twice");
+            const std::string value = word.text.substr(3);
+            check_name("sub", value);
+            command.in = value;
+        } else if (!command.path.has_value()) {
+            command.path = word.text;
+        } else {
+            fail("sub", "unexpected '" + word.text + "' (" + usage + ")");
+        }
+    }
+    return command;
+}
+
 AttrCommand parse_attr(std::string_view rest) {
     try {
         return parse_attr_arguments(rest);
@@ -427,6 +507,7 @@ Command parse_command(const std::string& verb, std::string_view rest) {
     if (verb == "param") return parse_param(rest);
     if (verb == "box") return parse_box(rest);
     if (verb == "cs") return parse_cs(rest);
+    if (verb == "sub") return parse_sub(rest);
     if (verb == "set") return parse_set(rest);
     if (verb == "attr") return parse_attr(rest);
     if (verb == "unattr") return parse_unattr(rest);

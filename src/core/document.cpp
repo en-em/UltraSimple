@@ -86,6 +86,21 @@ Uuid Document::add_shape(std::string name, PrimitiveType type, const Uuid& coord
     return id;
 }
 
+Uuid Document::add_submodel(std::string name, std::string path, const Uuid& coordinate_system_id) {
+    check_name_available(name);
+    if (coordinate_system(coordinate_system_id) == nullptr) {
+        throw DocumentError(DocumentErrorKind::UnknownEntity,
+                            "submodel coordinate system not found");
+    }
+    const Uuid id = allocate_id();
+    auto instance =
+        std::make_unique<Submodel>(id, std::move(name), std::move(path), coordinate_system_id);
+    register_name(*instance);
+    submodels_.push_back(id);
+    entities_.emplace(id, Entry{std::move(instance), EntityKind::Submodel});
+    return id;
+}
+
 Parameter* Document::parameter(const Uuid& id) {
     return const_cast<Parameter*>(static_cast<const Document&>(*this).parameter(id));
 }
@@ -122,6 +137,18 @@ const CoordinateSystem* Document::coordinate_system(const Uuid& id) const {
     return static_cast<const CoordinateSystem*>(it->second.entity.get());
 }
 
+Submodel* Document::submodel(const Uuid& id) {
+    return const_cast<Submodel*>(static_cast<const Document&>(*this).submodel(id));
+}
+
+const Submodel* Document::submodel(const Uuid& id) const {
+    const auto it = entities_.find(id);
+    if (it == entities_.end() || it->second.kind != EntityKind::Submodel) {
+        return nullptr;
+    }
+    return static_cast<const Submodel*>(it->second.entity.get());
+}
+
 NamedEntity* Document::entity(const Uuid& id) {
     return const_cast<NamedEntity*>(static_cast<const Document&>(*this).entity(id));
 }
@@ -147,6 +174,7 @@ void Document::remove_entity(const Uuid& id) {
     erase_id(parameters_);
     erase_id(shapes_);
     erase_id(coordinate_systems_);
+    erase_id(submodels_);
 
     entities_.erase(it);
 }

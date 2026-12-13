@@ -46,6 +46,7 @@ add_library(ultrasimple_cmd
     src/cmd/attribute_text.cpp
     src/cmd/command_parser.cpp
     src/cmd/name_generator.cpp
+    src/cmd/submodel_path.cpp
 )
 target_include_directories(ultrasimple_cmd PUBLIC src)
 
@@ -54,6 +55,7 @@ add_library(ultrasimple_session
     src/cmd/config.cpp
     src/cmd/session.cpp
     src/cmd/session_attributes.cpp
+    src/cmd/session_submodels.cpp
 )
 target_link_libraries(ultrasimple_session PUBLIC ultrasimple_cmd ultrasimple_io nlohmann_json::nlohmann_json)
 
@@ -96,6 +98,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/session_tests.cpp
         tests/shell_tests.cpp
         tests/snapshot_tests.cpp
+        tests/submodel_tests.cpp
         tests/transform_tests.cpp
         tests/uuid_reference_tests.cpp
     )

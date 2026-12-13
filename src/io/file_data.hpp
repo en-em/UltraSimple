@@ -66,6 +66,16 @@ struct ShapeData {
     bool operator==(const ShapeData&) const = default;
 };
 
+// An instance of another model. `path` is kept as written, relative to the
+// folder of the file that holds this entry.
+struct SubmodelData {
+    std::string id;
+    std::string name;
+    std::string path;
+    std::string coordinate_system;
+    bool operator==(const SubmodelData&) const = default;
+};
+
 struct TombstoneData {
     std::string id;
     std::string name;
@@ -78,6 +88,7 @@ struct FileData {
     std::vector<CoordinateSystemData> coordinate_systems;
     std::vector<ParameterData> parameters;
     std::vector<ShapeData> shapes;
+    std::vector<SubmodelData> submodels;
     std::vector<TombstoneData> tombstones;
     // Attributes of the model itself, with the same rules as the shapes' ones.
     std::map<std::string, std::string> attributes;
@@ -86,7 +97,7 @@ struct FileData {
 };
 
 // Names used in files: "box", "truncated_cone", ... and "parameter",
-// "shape", "coordinate_system".
+// "shape", "coordinate_system", "submodel".
 [[nodiscard]] std::string primitive_name(core::PrimitiveType type);
 [[nodiscard]] std::optional<core::PrimitiveType> primitive_from_name(std::string_view name);
 [[nodiscard]] std::string kind_name(core::EntityKind kind);

@@ -13,6 +13,7 @@
 #include "core/entity.hpp"
 #include "core/parameter.hpp"
 #include "core/shape.hpp"
+#include "core/submodel.hpp"
 #include "core/uuid.hpp"
 
 namespace ultrasimple::core {
@@ -35,6 +36,7 @@ public:
     Uuid add_parameter(std::string name, std::string expression);
     Uuid add_coordinate_system(std::string name, std::optional<Uuid> parent = std::nullopt);
     Uuid add_shape(std::string name, PrimitiveType type, const Uuid& coordinate_system);
+    Uuid add_submodel(std::string name, std::string path, const Uuid& coordinate_system_id);
 
     // --- Entity access ---
     [[nodiscard]] Parameter* parameter(const Uuid& id);
@@ -43,6 +45,8 @@ public:
     [[nodiscard]] const Shape* shape(const Uuid& id) const;
     [[nodiscard]] CoordinateSystem* coordinate_system(const Uuid& id);
     [[nodiscard]] const CoordinateSystem* coordinate_system(const Uuid& id) const;
+    [[nodiscard]] Submodel* submodel(const Uuid& id);
+    [[nodiscard]] const Submodel* submodel(const Uuid& id) const;
     [[nodiscard]] NamedEntity* entity(const Uuid& id);
     [[nodiscard]] const NamedEntity* entity(const Uuid& id) const;
 
@@ -51,6 +55,7 @@ public:
     [[nodiscard]] std::size_t coordinate_system_count() const noexcept {
         return coordinate_systems_.size();
     }
+    [[nodiscard]] std::size_t submodel_count() const noexcept { return submodels_.size(); }
 
     // Entities in creation order; used by the evaluator.
     [[nodiscard]] const std::vector<Uuid>& parameter_ids() const noexcept { return parameters_; }
@@ -58,6 +63,7 @@ public:
     [[nodiscard]] const std::vector<Uuid>& coordinate_system_ids() const noexcept {
         return coordinate_systems_;
     }
+    [[nodiscard]] const std::vector<Uuid>& submodel_ids() const noexcept { return submodels_; }
 
     // --- Attributes of the model itself ---
     // Free-form name and text value pairs, sorted by name. They are stored and
@@ -80,6 +86,8 @@ public:
     void restore_parameter(Uuid id, std::string name, std::string expression);
     void restore_shape(Uuid id, std::string name, PrimitiveType type,
                        const Uuid& coordinate_system);
+    void restore_submodel(Uuid id, std::string name, std::string path,
+                          const Uuid& coordinate_system_id);
     void restore_tombstone(Tombstone tombstone);
     [[nodiscard]] bool id_in_use(const Uuid& id) const;
 
@@ -125,6 +133,7 @@ private:
     std::vector<Uuid> parameters_;
     std::vector<Uuid> shapes_;
     std::vector<Uuid> coordinate_systems_;
+    std::vector<Uuid> submodels_;
     std::vector<Tombstone> tombstones_;
     std::map<std::string, std::string> attributes_;
     std::string default_coordinate_system_;

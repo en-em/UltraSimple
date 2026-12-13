@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <iomanip>
 #include <sstream>
+#include <system_error>
 #include <variant>
 
 #include "cmd/appearance.hpp"
@@ -41,6 +42,23 @@ std::string joined(const std::vector<std::string>& items, const std::string& sep
         result += item;
     }
     return result;
+}
+
+// The folder of `file`, as an absolute path; empty if there is no file. The path
+// is made absolute first: weakly_canonical leaves a relative path that does not
+// exist yet relative on some platforms, which would lose the folder.
+std::filesystem::path directory_of(const std::filesystem::path& file) {
+    if (file.empty()) {
+        return {};
+    }
+    std::error_code error;
+    const std::filesystem::path made_absolute = std::filesystem::absolute(file, error);
+    if (error) {
+        return file.parent_path();
+    }
+    error.clear();
+    const std::filesystem::path full = std::filesystem::weakly_canonical(made_absolute, error);
+    return (error ? made_absolute : full).parent_path();
 }
 
 // Expression text as typed -> identity form for storage. Throws EditError for
@@ -85,14 +103,15 @@ std::vector<std::string> expressions_of(const core::Document& document, const co
     return result;
 }
 
-// `root` and everything that cannot exist without it: shapes and child
-// coordinate systems placed in it, and anything whose expressions refer to it
-// or to something already in the set.
+// `root` and everything that cannot exist without it: shapes, submodels and
+// child coordinate systems placed in it, and anything whose expressions refer
+// to it or to something already in the set.
 std::vector<core::Uuid> with_dependents(const core::Document& document, const core::Uuid& root) {
     std::vector<core::Uuid> all = document.parameter_ids();
     all.insert(all.end(), document.shape_ids().begin(), document.shape_ids().end());
     all.insert(all.end(), document.coordinate_system_ids().begin(),
                document.coordinate_system_ids().end());
+    all.insert(all.end(), document.submodel_ids().begin(), document.submodel_ids().end());
 
     std::vector<core::Uuid> result{root};
     const auto in_result = [&result](const core::Uuid& id) {
@@ -110,6 +129,8 @@ std::vector<core::Uuid> with_dependents(const core::Document& document, const co
                 depends = system->parent().has_value() && in_result(*system->parent());
             } else if (const core::Shape* shape = document.shape(id)) {
                 depends = in_result(shape->coordinate_system());
+            } else if (const core::Submodel* instance = document.submodel(id)) {
+                depends = in_result(instance->coordinate_system());
             }
             for (const std::string& text : expressions_of(document, id)) {
                 for (const core::Uuid& member : result) {
@@ -134,6 +155,9 @@ std::string kind_label(const core::Document& document, const core::Uuid& id) {
     if (document.shape(id) != nullptr) {
         return "shape";
     }
+    if (document.submodel(id) != nullptr) {
+        return "submodel";
+    }
     return "coordinate system";
 }
 
@@ -142,6 +166,8 @@ const char* const kHelpText =
     "  param [name] = expression\n"
     "  box [name] [size=(w, h, d)] [position=(x, y, z)] [in=cs] [color=#rrggbb] [opacity=0..1]\n"
     "  cs [name] [parent=cs] [identity | shift=(x, y, z) rotate=(rx, ry, rz)]\n"
+    "  sub name [path] [in=cs]        (add another model; path defaults to name.usm and is\n"
+    "                                  relative to the folder of this model's file)\n"
     "  set target = expression        (target: param, or name.field)\n"
     "  set name.field = (e1, e2, e3)  (vector fields: size, position, shift, rotate)\n"
     "  attr [shape.]key = value       (free text; \"...\" keeps leading or trailing spaces)\n"
@@ -170,6 +196,7 @@ Session::Session(core::Document document, std::filesystem::path file, NamePrefix
                  std::vector<std::string> load_warnings)
     : document_(std::move(document)),
       file_(std::move(file)),
+      base_directory_(directory_of(file_)),
       prefixes_(std::move(prefixes)),
       load_warnings_(std::move(load_warnings)),
       saved_(io::snapshot(document_)) {
@@ -521,6 +548,16 @@ Outcome Session::run(const ListCommand&) {
             << '\n';
         for (const auto& [key, value] : shape->attributes()) {
             out << "    " << key << " = " << format_attribute_value(value) << '\n';
+        }
+    }
+
+    if (document_.submodel_count() > 0) {
+        out << "Submodels:\n";
+        for (const core::Uuid& id : document_.submodel_ids()) {
+            const core::Submodel* instance = document_.submodel(id);
+            const core::NamedEntity* system = document_.entity(instance->coordinate_system());
+            out << "  " << instance->name() << " (submodel) -> " << instance->path() << " in "
+                << (system != nullptr ? system->name() : std::string("?")) << '\n';
         }
     }
 

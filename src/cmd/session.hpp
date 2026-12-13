@@ -75,10 +75,18 @@ public:
     }
     [[nodiscard]] const std::filesystem::path& file() const noexcept { return file_; }
 
+    // The folder that relative submodel paths start from: the folder of the
+    // model's file, made absolute once when the session is created. Empty when
+    // the session has no file.
+    [[nodiscard]] const std::filesystem::path& base_directory() const noexcept {
+        return base_directory_;
+    }
+
 private:
     Outcome run(const ParamCommand& command);
     Outcome run(const BoxCommand& command);
     Outcome run(const CoordinateSystemCommand& command);
+    Outcome run(const SubCommand& command);
     Outcome run(const SetCommand& command);
     Outcome run(const AttrCommand& command);
     Outcome run(const UnattrCommand& command);
@@ -106,6 +114,7 @@ private:
 
     core::Document document_;
     std::filesystem::path file_;
+    std::filesystem::path base_directory_;
     NamePrefixes prefixes_;
     std::vector<std::string> load_warnings_;
     core::Uuid current_;  // where new shapes and coordinate systems go

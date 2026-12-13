@@ -78,6 +78,12 @@ FileData snapshot(const core::Document& document) {
         data.shapes.push_back(std::move(entry));
     }
 
+    for (const core::Uuid& id : document.submodel_ids()) {
+        const core::Submodel* instance = document.submodel(id);
+        data.submodels.push_back({id.str(), instance->name(), instance->path(),
+                                  instance->coordinate_system().str()});
+    }
+
     for (const core::Tombstone& stone : document.tombstones()) {
         data.tombstones.push_back({stone.id.str(), stone.name, kind_name(stone.kind)});
     }
@@ -201,6 +207,18 @@ LoadResult build_document(const FileData& data) {
         }
         if (entry.position.size() != 3) {
             warn(label("shapes", i, entry.name), "position must have 3 components");
+        }
+    }
+
+    for (std::size_t i = 0; i < data.submodels.size(); ++i) {
+        const auto& entry = data.submodels[i];
+        const core::Uuid id = parse_id(index_path("submodels", i, "id"), entry.id);
+        const core::Uuid system =
+            parse_id(index_path("submodels", i, "coordinate_system"), entry.coordinate_system);
+        try {
+            document.restore_submodel(id, entry.name, entry.path, system);
+        } catch (const core::DocumentError& error) {
+            warn(label("submodels", i, entry.name), std::string("skipped: ") + error.what());
         }
     }
 
