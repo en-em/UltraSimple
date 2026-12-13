@@ -12,8 +12,9 @@ hidden shapes. There is no CSG: shapes may intersect but are never merged.
 
 Early development. Models can be created, edited with text commands (with
 undo/redo), saved, loaded and evaluated from the command line. Boxes, coordinate
-systems and free-form text attributes (on the model and on shapes) are supported so
-far. Submodels, geometry generation and the graphical interface are not built yet.
+systems, free-form text attributes (on the model and on shapes) and submodels
+(other models included by reference) are supported so far. Overrides and hides
+for submodels, geometry generation and the graphical interface are not built yet.
 
 ## Requirements
 
@@ -79,18 +80,21 @@ An interactive session:
 > attr title = Kitchen table
 > attr top.material = oak
 > cs lifted shift=(0, 0, 0.7)
+> sub leg in=lifted
 > list
 > save
 > quit
 ```
 
-`edit` and `run` use the same commands: `param`, `box`, `cs`, `set`, `attr`, `unattr`,
+`edit` and `run` use the same commands: `param`, `box`, `cs`, `sub`, `set`, `attr`, `unattr`,
 `rename`, `delete`, `move`, `use`, `list`, `undo`, `redo`, `save`, `quit` and `help`.
 Nothing is written to disk until `save`. A script stops at the first error and reports
 its line number. Deleting something that others depend on asks first in `edit`, and
 needs `delete <name> force` in a script. Attributes are free-form text that UltraSimple
 stores but never interprets: `attr key = value` sets one on the model and
-`attr shape.key = value` sets one on a shape. See PROJECT.md for the full language.
+`attr shape.key = value` sets one on a shape. `sub name [path] [in=cs]` includes another
+model by reference; the path defaults to `name.usm` and is relative to the folder of the
+model file, not to the current directory. See PROJECT.md for the full language.
 
 Automatic names (`box1`, `CS1`, `param1`) can be changed with a `config.json` in the
 per-user config directory, or with `--config <file>`.
