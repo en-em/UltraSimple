@@ -44,18 +44,21 @@ std::string joined(const std::vector<std::string>& items, const std::string& sep
     return result;
 }
 
-// The folder of `file`, as an absolute path; empty if there is no file.
+// The folder of `file`, as an absolute path; empty if there is no file. The path
+// is made absolute first: weakly_canonical leaves a relative path that does not
+// exist yet relative on some platforms, which would lose the folder.
 std::filesystem::path directory_of(const std::filesystem::path& file) {
     if (file.empty()) {
         return {};
     }
     std::error_code error;
-    std::filesystem::path full = std::filesystem::weakly_canonical(file, error);
+    const std::filesystem::path made_absolute = std::filesystem::absolute(file, error);
     if (error) {
-        error.clear();
-        full = std::filesystem::absolute(file, error);
+        return file.parent_path();
     }
-    return full.parent_path();
+    error.clear();
+    const std::filesystem::path full = std::filesystem::weakly_canonical(made_absolute, error);
+    return (error ? made_absolute : full).parent_path();
 }
 
 // Expression text as typed -> identity form for storage. Throws EditError for
