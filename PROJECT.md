@@ -13,6 +13,9 @@
 - At the end of a session, the "Status" and "Decision log" sections are updated.
 - Do not delete resolved decisions; append to the log so history is preserved.
 - The spec below is the authoritative, clarified version. The original `zz.md` is superseded.
+- Work items are tracked on GitHub: milestones for the roadmap and issues for tasks and open
+  design questions (see §12 and §16). This file keeps the spec and the decision log; an issue
+  links to a decision by its D-number, and a decision is recorded here when an issue is settled.
 
 ---
 
@@ -268,7 +271,8 @@ remaining cases are decided:
 - A name that matches several entities is an error that asks the user to rename one.
 - A reference to a deleted entity reports the entity's old name.
 - Only parameters are scalars; a shape name alone is not a value.
-- Nested references (`a.b.c`) are not supported yet; they arrive with submodels.
+- Nested references (`a.b.c`) are not supported yet; they arrive with submodels
+  ([#20](https://github.com/en-em/UltraSimple/issues/20)).
 
 ### 7.2 Shape fields (usable after `shape.`)
 
@@ -389,7 +393,7 @@ identifiers (letters, digits, `_`, not starting with a digit). Vectors are writt
 | `save` | Write the model file |
 | `quit` | Leave; `edit` warns once if there are unsaved changes |
 | `help` | Show the command summary |
-| `sub name [path] [in=cs]` | **Planned (milestone 7, D50).** Add a submodel; see section 9.3 |
+| `sub name [path] [in=cs]` | **Planned (milestone 7, D50, [#17](https://github.com/en-em/UltraSimple/issues/17)).** Add a submodel; see section 9.3 |
 
 Automatic names: when a name is omitted the new entity is called `<prefix><n>` with the
 lowest `n` that is free (`box1`, `CS1`, `param1`). New names must not clash with any existing
@@ -450,6 +454,11 @@ warning, keeps the instance and saves it unchanged. An unresolved instance has n
 it cannot be overridden or referred to; an expression that mentions it is an error that says
 so. It resolves again through the reload prompt (D15).
 
+Implementation is tracked in [#17](https://github.com/en-em/UltraSimple/issues/17) (the command),
+[#18](https://github.com/en-em/UltraSimple/issues/18) (file storage),
+[#19](https://github.com/en-em/UltraSimple/issues/19) (unresolved instances) and
+[#26](https://github.com/en-em/UltraSimple/issues/26) (include cycles).
+
 ---
 
 ## 10. UI and toolkit
@@ -494,6 +503,12 @@ creates it.
 
 ## 12. Milestones
 
+The roadmap is tracked as GitHub milestones: [7: Submodels](https://github.com/en-em/UltraSimple/milestone/1),
+[8: Geometry generation](https://github.com/en-em/UltraSimple/milestone/2),
+[9: Graphics](https://github.com/en-em/UltraSimple/milestone/3) and
+[10: Polish](https://github.com/en-em/UltraSimple/milestone/4). The table keeps the history
+and the short state of each one.
+
 | # | Milestone | State |
 |---|-----------|-------|
 | 1 | Expression engine, dependency graph, cycle detection | Done (PR 1) |
@@ -503,7 +518,7 @@ creates it.
 | 5 | Identity form on save, command-line tool, PROJECT.md refresh | Done (PR 5) |
 | 6 | **Text commands** to add and manipulate geometry, with undo/redo | Done (box and transforms: PR 6; parser and names: PR 7; session, undo, config: PR 11; `edit`, `run`, docs: PR 12) |
 | 6a | Text attributes on the model and its shapes: storage, `attr`, `unattr`, `list` (D47–D49) | Done (PR 13) |
-| 7 | Submodels: references, overrides, hides, reload prompt | Next; `sub` designed (D50, D51), overrides, hides and references not yet |
+| 7 | Submodels: references, overrides, hides, reload prompt | Next; tracking issue [#16](https://github.com/en-em/UltraSimple/issues/16); `sub` designed (D50, D51), overrides, hides and references not yet |
 | 8 | Geometry generation (meshes, 4x4 transforms) | After 7 |
 | 9 | Graphics: viewport, camera, GUI panels and sliders | After 8 |
 | 10 | Polish: attributes UI, colors, opacity, config file | Last |
@@ -521,12 +536,13 @@ creates it.
 ## 14. Status
 
 - Milestones 1–6 and 6a are complete; PR 13 (text attributes on the model and its shapes) is
-  merged.
+  merged. The MIT license is added (PR 15).
 - A model can be created, edited with text commands (boxes, coordinate systems, parameters,
   color, opacity and text attributes), undone, saved, loaded and evaluated from the command
   line.
-- Next: milestone 7, submodels. The `sub` command is designed (section 9.3); overrides, hides,
-  nested references and the reload prompt still need design.
+- Next: milestone 7, submodels, tracked in [#16](https://github.com/en-em/UltraSimple/issues/16).
+  The `sub` command is designed (section 9.3); overrides, hides, nested references and the
+  reload prompt still need design.
 
 ---
 
@@ -540,10 +556,7 @@ creates it.
 - [X] Decide whether GUIDs are UUIDv4 or short random strings — UUIDv4 (D25).
 - [X] Decide whether attribute values are text or may be numbers too — text only (D47).
 - [X] Decide the `sub` syntax, path base and unresolved children — D50, D51.
-
-### Remaining
-
-- [ ] Confirm license (MIT, Apache-2.0, or other).
+- [X] Confirm license — MIT, with a note on AI-generated material (README, PR 15).
 
 ---
 
@@ -554,22 +567,30 @@ naming and the working coordinate system. Resolved for milestone 6a (D47–D49):
 attribute value type, the attribute commands and attributes on the model. Resolved for
 milestone 7 so far (D50, D51): the `sub` command, the path base and unresolved children.
 
-Still open:
+Still open. Items for milestone 7 are GitHub issues under
+[#16](https://github.com/en-em/UltraSimple/issues/16); discuss and settle them there, then record
+the decision in §4.
 
 1. **Truncated pyramid.** Its five dimensions have no field names yet.
 2. **Qualified identifiers.** Eventually resolve only the head and pass the rest to the
    named shape or submodel, and use a structured type instead of a string.
+   [#20](https://github.com/en-em/UltraSimple/issues/20)
 3. **Other primitives.** Only `box` can be created from text commands.
 4. **Grammar document.** An EBNF for expressions and commands, and a fixed error message
    format (§7.2 TODO).
 5. **Attributes on submodels.** Same commands as for shapes; decide how a container shows and
    overrides the attributes of a contained model.
+   [#23](https://github.com/en-em/UltraSimple/issues/23)
 6. **Override and hide commands.** The syntax for overriding a child's parameters and hiding
    its shapes, and how `list` shows them.
+   [#21](https://github.com/en-em/UltraSimple/issues/21)
 7. **Removing and replacing submodels.** `delete` already covers removal with dependents (D44);
    decide whether a command can change the path of an existing instance.
+   [#27](https://github.com/en-em/UltraSimple/issues/27)
 8. **Reload prompt.** How `edit` and `run` detect and resolve a changed or unresolved child
-   (D15, D19, D51).
+   (D15, D19, D51). [#24](https://github.com/en-em/UltraSimple/issues/24)
+
+Items 1, 3 and 4 have no issue yet; they are not part of milestone 7.
 
 ---
 
