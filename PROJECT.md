@@ -16,6 +16,7 @@
 - Work items are tracked on GitHub: milestones for the roadmap and issues for tasks and open
   design questions (see §12 and §16). This file keeps the spec and the decision log; an issue
   links to a decision by its D-number, and a decision is recorded here when an issue is settled.
+- Parts of the text describe designed but unbuilt behaviour; they are marked **Planned**.
 
 ---
 
@@ -65,7 +66,8 @@ Only the box can be created from text commands so far.
 - Unit handling is out of scope; the expression layer must be structured so units can be
   added later (see §7).
 - Parameter values are themselves expressions and may reference other parameters.
-- Cycles in the dependency graph must be detected and reported as errors.
+- Cycles in the dependency graph must be detected and reported as errors, including cycles
+  that cross models through overrides (D54).
 
 ### 3.4 Parametric evaluation
 
@@ -79,16 +81,24 @@ Only the box can be created from text commands so far.
 
 - A model may include another model as a subobject **by reference** (relative path). The
   path is relative to the folder of the container's file, never to the current working
-  directory (D50).
+  directory (D50). The same file may be included several times under different names; each
+  instance is independent.
 - The container holds a copy of the submodel's **regenerated geometry**, not its full
   symbolic model. The copy may differ from the original because of parameter overrides.
-- The container may override parameters of the contained model and selectively hide shapes.
+- The container may override parameters of the contained model with **expressions** and
+  selectively hide shapes (D53). **Planned.**
 - Overrides and hides affect only the copy inside the container, never the file on disk.
-- Only parameters whose expressions are **pure numbers** may be overridden.
+- Only parameters whose expressions are **pure numbers** in the child may be overridden (D5).
+  The override itself is an expression of the container's scope: it may use the container's
+  parameters and the values of its children (D53).
 - Parameters that have dependents may still be overridden; dependents re-evaluate.
-- **Overrides apply only to immediate children.** A model may not override parameters of
-  a grandchild or deeper descendant.
-- A submodel may refer to its own children but never to its parent (see D30).
+- **Overrides and hides apply only to immediate children.** A model may not override
+  parameters of a grandchild or deeper descendant. Values may be **read** through nested
+  submodels (`a.b.height`, D52).
+- A child's own expressions refer only to names inside the child. Its values can still
+  depend on its container, because an override replaces a child parameter with an expression
+  written in the container. Cycles can therefore cross models; they are detected and
+  reported (D54).
 - A submodel whose file is missing or invalid stays in the container as **unresolved**; it is
   kept and saved, never dropped (D51).
 - Changes on disk are tracked **per session** only (open documents). If a referenced file
@@ -145,7 +155,7 @@ Only the box can be created from text commands so far.
 | D2 | Scalars only | Sufficient; vectors can be added later |
 | D3 | Cycle detection required | Prevents infinite evaluation |
 | D4 | Transitive dependent deletion with confirmation | Explicit, safe |
-| D5 | Only pure-number parameters overridable | Avoids most override conflicts |
+| D5 | Only pure-number parameters overridable (the parameter in the child; the override value is an expression, D53) | Avoids most override conflicts |
 | D6 | Relative paths for submodels | Folder-portable hierarchies |
 | D7 | Evaluate on load and on change; revert on error | Predictable, safe |
 | D8 | Undo/redo per document, session-only, unbounded | Simple and sufficient |
@@ -157,9 +167,9 @@ Only the box can be created from text commands so far.
 | D14 | Container stores regenerated geometry only | Decouples from child's symbolic model |
 | D15 | Disk changes prompt reload, never silent | User control, no data loss |
 | D16 | Single PROJECT.md as session handoff | Simplicity |
-| D17 | No multi-level overrides; immediate children only | Removes precedence ambiguity |
-| D18 | Cross-model cycles detected like in-model cycles | Defensive; in practice impossible, see D30 |
-| D19 | Stale overrides flagged and prompted (changed or deleted params) | User control |
+| D17 | No multi-level overrides or hides; immediate children only | Removes precedence ambiguity |
+| D18 | Cross-model cycles detected like in-model cycles | Possible through overrides (D54); the expanded graph finds them |
+| D19 | Stale overrides flagged and prompted (changed or deleted params); they stay in the file and are not applied (D53) | User control |
 | D20 | GUI toolkit: Dear ImGui + GLFW | Lightweight, permissive, cross-platform |
 | D21 | Build: CMake + vcpkg; CI on GitHub Actions | Reproducible deps, hosted CI |
 | D22 | GUIDs for all referenceable entities; names are display-only | Stable references across renames |
@@ -170,7 +180,7 @@ Only the box can be created from text commands so far.
 | D27 | Expressions are stored in identity form: `@<uuid>` or `@<uuid>.field`; an identifier without `@` resolves by name | A UUID may start with a digit, so `@` is required; names stay usable for typing and hand-edited files |
 | D28 | The UI disallows duplicate names; hand-edited files with duplicates load with a warning, and an ambiguous name in an expression is an error asking the user to rename one entity | Hand edits must never crash the loader |
 | D29 | Names of deleted entities may be reused; a reference to a deleted entity reports its old name | Clear messages, no silent rebinding |
-| D30 | One dependency graph per model; a submodel may refer to its children, never to its parent; overrides are pure numbers | No cross-model cycles can arise, so no global graph is needed |
+| D30 | **Superseded by D54.** It said: one dependency graph per model; a submodel may refer to its children, never to its parent; overrides are pure numbers; so no cross-model cycles can arise. That fails once an override is an expression: an override replaces a child parameter with an expression written in the container, so a child's value can depend on its container's values. What stays true: a child's own expressions refer only to names inside the child | Redone on 14 Dec 2026 after the counter-example in D54 |
 | D31 | Files use the `.usm` extension and JSON; `format_version` 1; newer versions refused; unknown fields ignored and not preserved | Simple and predictable |
 | D32 | Loading: structural errors are fatal and carry a path such as `shapes[2].dimensions`; entity-level problems skip that entity with a warning; callers must show the warnings before offering to overwrite the file | Hand-edited files load; no silent data loss |
 | D33 | Saving writes a temporary file and renames it; output is deterministic (2-space indent, sorted keys, trailing newline) | Crash safety and diff-friendly files |
@@ -180,7 +190,7 @@ Only the box can be created from text commands so far.
 | D37 | In memory, expressions are held in identity form; the command layer converts names to identity form on input and back to names for display (`to_identity_form`, `to_display_form`) | Implements D26 |
 | D38 | The primitive `cuboid` is renamed `box`; the file value is `"box"`. File format version stays 1 and is changed in place until the first deployment; files with `"cuboid"` or the old `transform` field no longer load | Shorter name; no users yet, so no migration |
 | D39 | A coordinate system stores `shift` and `rotate`, three expressions each, default zero. Rotation order is X, then Y, then Z, in degrees, applied after the shift. `identity` means all zeros and cannot be combined with `shift` or `rotate` | Replaces the opaque `transform` string |
-| D40 | Text command language of §9.1: `param`, `box`, `cs`, `set`, `rename`, `delete`, `move`, `use`, `list`, `undo`, `redo`, `save`, `quit`, `help` (`attr` and `unattr` were added by D48 and D49, `sub` by D50). Names are optional on creation; `param` always needs `=`; blank lines and lines starting with `//` are ignored | Resolves §16 items 1, 3 and 4 |
+| D40 | Text command language of §9.1: `param`, `box`, `cs`, `set`, `rename`, `delete`, `move`, `use`, `list`, `undo`, `redo`, `save`, `quit`, `help` (`attr` and `unattr` were added by D48 and D49, `sub` by D50; `set!`, `unset!`, `hide` and `show` are designed in D53). Names are optional on creation; `param` always needs `=`; blank lines and lines starting with `//` are ignored | Resolves §16 items 1, 3 and 4 |
 | D41 | Automatic names are `<prefix><lowest free number>`; the prefixes (`box`, `CS`, `param` by default) come from a per-user `config.json`, overridable with `--config <file>`; an invalid prefix is ignored with a warning | Full-word defaults; users can pick their own |
 | D42 | `edit` is interactive; `run <model> <script>` is not and never prompts. `run` stops at the first error, reports `script:line`, and exits with status 4. Nothing is saved without `save`. No terminal detection | Predictable automation |
 | D43 | Undo and redo restore whole-document snapshots (`snapshot()` / `build_document()`); a command that fails, or leaves a model that does not evaluate, is rolled back the same way. `use` is not part of the history. This replaces the Command-pattern wording of §9 and refines D8 | Documents are small (about 100 shapes); one mechanism covers every edit, including cascading deletes |
@@ -191,7 +201,10 @@ Only the box can be created from text commands so far.
 | D48 | First attribute commands, on shapes only: `attr <shape> <key> = <value>` and `unattr <shape> <key>`. The value is the rest of the line after `=`, trimmed; double quotes keep leading or trailing spaces and allow `\"` and `\\`; `""` is an empty value. A key is not empty and has no whitespace or `=`. Values are never evaluated and renames never change them. `list` prints attributes under their shape, quoted when needed so the text can be typed back. The two-word syntax was replaced by D49 on 10 Dec 2026 | Plain text round-trips; free-form values need no escaping in the common case |
 | D49 | The model itself carries attributes too. `attr key = value` and `unattr key` act on the model; `attr shape.key = value` and `unattr shape.key` act on a shape, replacing the two-word form of D48 (the old form is rejected with a hint). The shape is the part before the first dot, so a shape's key may contain dots; a model key cannot. A model attribute may share its name with an entity. In the file the model's attributes are a top-level `attributes` object with the rules of D47; a number there loads with the warning `model: attribute 'k' was a number; it is now text`. `list` shows an `Attributes:` section after the shapes when the model has any. Submodels get the same commands with milestone 7 | Uniform syntax for every holder of attributes; dots are free in shape keys but must stay unambiguous for the model |
 | D50 | Adding a submodel: `sub <name> [<path>] [in=<cs>]` (section 9.3). The name is required and must be unique. If the path is omitted it is `<name>.usm`; a path that is given is used exactly as written. **A relative path is resolved against the folder of the container's file, never the current working directory**; the container file is made absolute once when it is opened, so `edit` and `run` agree wherever they are started. The path is stored as written with `\` turned into `/`; absolute paths, drive letters and empty paths are rejected; `..` is allowed. The path may be quoted like an attribute value. The instance sits at the origin of the coordinate system given by `in=` (default: the working one); offsets and rotations come from a coordinate system. Decided 10 Dec 2026; built in PR 29 | Folder-portable hierarchies (D6); the same result from any shell folder; one placement mechanism |
-| D51 | A submodel whose file is missing, unreadable, invalid or cyclic is kept as **unresolved**: it stays in the container with its name, path and coordinate system, it is saved unchanged, and loading prints a warning that names the path and the reason. It contributes no geometry and cannot be overridden or referred to until it resolves. The `sub` command itself still fails if the file cannot be loaded and evaluated. The reload prompt (D15) is the way to resolve it. Decided 10 Dec 2026; refines D32 for submodels. Storage is built (PR 29); the unresolved state and the load warning are not yet (§9.3) | Saving a container must never lose an instance because a file was moved |
+| D51 | A submodel whose file is missing, unreadable, invalid or cyclic is kept as **unresolved**: it stays in the container with its name, path and coordinate system, it is saved unchanged, and loading prints a warning that names the path and the reason. It contributes no geometry and cannot be overridden or referred to until it resolves. The `sub` command itself still fails if the file cannot be loaded and evaluated. The reload prompt (D15) is the way to resolve it. Decided 10 Dec 2026; refines D32 for submodels; built in PR 31. Include cycles are found by file identity, not by path text (§9.3) | Saving a container must never lose an instance because a file was moved |
+| D52 | **Nested references.** A reference is a head followed by a path of segments; each segment is resolved in the scope the previous one names. `leg.height` reads a parameter of submodel `leg`; `leg.foot.width` reads a dimension of a shape in it; `a.b.height` reads through nested submodels. Reads go through any depth; overrides and hides stay on immediate children (D17). The value seen is the one after the instance's overrides (D54). Identity form uses UUIDs for every segment that names an entity: `@<submodel>.@<parameter>`, `@<submodel>.@<shape>.width`, `@<a>.@<b>.@<parameter>`; field names such as `width` stay text (D27). Users type and see names; the translation uses the loaded child. A reference into an unresolved submodel is an error that says so; a name that matches several entities in the child is an ambiguity error that names the child file; a reference to something deleted in the child reports its old name from the child's tombstones. The string-typed `QualifiedName` is replaced by a structured `Reference` type. Decided 14 Dec 2026; resolves §16 item 2 | Renames inside a child cannot break a reference (D26); reads need no new concept beyond the path |
+| D53 | **Overrides and hides.** `set! <sub>.<param> = <expr>` overrides a parameter of an immediate child; `unset! <sub>.<param>` clears the override; `hide <sub>.<shape>` and `show <sub>.<shape>` hide and show a shape of an immediate child. The `!` marks the intent: `set` on a submodel's parameter fails with a hint to use `set!`, and `set!` on anything else fails with a hint to use `set`. The overridden parameter must be a pure number in the child (D5). The override value is an **expression** written in the container's scope: the container's parameters and the values of its children, including other instances (D52). In the file each `submodels` entry gets `overrides` and `hidden` lists keyed by the child's entity UUIDs, each entry also carrying the name as a label for messages when the child is unavailable (§8.3). Names are what users enter and see; UUIDs are stored (D26). An override whose parameter was deleted in the child, or is no longer a pure number there, is **stale**: it stays in the file, is not applied (the child's own value is used), and is flagged in `list` and with a load warning until the user fixes it with `set!` or `unset!` (D19). Overrides and hides are part of the document snapshot, so undo and redo cover them (D43); deleting a submodel deletes them. Decided 14 Dec 2026; resolves §16 item 6 | One dedicated verb keeps overrides distinct from local parameters; UUID keys survive renames |
+| D54 | **Evaluation across models.** There is one dependency graph per top-level model, expanded over its submodel instances: each resolved instance contributes copies of the child's parameter and dimension nodes, keyed by the chain of instance UUIDs and expanded recursively, so the same file included twice gives independent copies. An expression is resolved in the scope where it was written: a child's expressions see only the child's names, an override expression sees the container's. An override replaces the expression of the target parameter in that instance's copy. Because of overrides a child's value can depend on its container's values, so **cycles can span models**: if the child has `height = width`, the container may set `child.width = 42` and `height` becomes 42, but `child.width = child.height` is a cycle. The topological sort over the expanded graph finds such cycles and the error shows the path across instances, for example `p -> leg.width -> leg.height (override) -> p`. Evaluation stays all-or-nothing (D34). `ModelEvaluator` does no file access; the session hands it the loaded child documents. Supersedes the graph part of D30; D18 stands. Decided 14 Dec 2026 | The earlier "no cross-model cycles" argument assumed number-only overrides; with expression overrides the graph has to span instances |
 
 ---
 
@@ -206,9 +219,10 @@ Modules (as built, with the main types):
 - `io/` — plain-data file mirror (`FileData`), `snapshot()` / `build_document()`,
   atomic file writing, JSON (nlohmann-json). **Done** for format version 1.
 - `cmd/` — command parser (`parse_line`), the attribute syntax (`attribute_text`), submodel
-  path rules (`submodel_path`), automatic names, config loading, appearance helpers (color,
-  opacity) and `Session`, which applies commands to a `Document` with undo/redo. **Done** for
-  boxes, coordinate systems, parameters, attributes and adding submodels.
+  path rules (`submodel_path`), the child-file check (`submodel_check`), automatic names,
+  config loading, appearance helpers (color, opacity) and `Session`, which applies commands to
+  a `Document` with undo/redo. **Done** for boxes, coordinate systems, parameters, attributes
+  and adding submodels.
 - `app/` — command-line front end: `run_cli`, plus the interactive loop (`run_edit`) and the
   script runner (`run_script`). **Done** for `new`, `check`, `edit`, `run`.
 - `geom/` — primitive mesh generation, transforms. Planned.
@@ -224,14 +238,17 @@ Key structures:
   color, opacity, attributes (a sorted map from name to text).
 - `CoordinateSystem` — id, name, parent, shift and rotate expressions.
 - `Submodel` — id, name, path (as stored, with `/`), coordinate system id. It holds no
-  geometry and does not read its file.
-- `ModelEvaluator` — builds one dependency graph per model, evaluates in topological order,
-  commits only if everything succeeds.
+  geometry and does not read its file. Overrides and hides will be added to it (D53).
+- `ModelEvaluator` — today builds one dependency graph per model, evaluates in topological
+  order, commits only if everything succeeds. **Planned (D54):** one graph per top-level
+  model, expanded over submodel instances, with child documents supplied by the session.
 - `cmd::Command` — one parsed text command (a variant with one struct per command).
   `cmd::Session` executes it and returns an `Outcome` (`ok`, `message`, `quit`,
   `confirmation_needed`). It also keeps `base_directory()`, the folder of the model file,
-  made absolute once when the session is created; the `sub` command lives in
-  `session_submodels.cpp`.
+  made absolute once when the session is created, and `unresolved_submodels()`; the `sub`
+  command lives in `session_submodels.cpp`.
+- **Planned (D52):** `core::Reference` — a head plus a list of segments (name or UUID), and an
+  optional field, replacing the string-typed `QualifiedName`.
 
 Separation of concerns: a **serializable document** (JSON-shaped) and an **evaluated
 scene** (numeric geometry). Undo restores document snapshots; the scene is rebuilt or
@@ -246,13 +263,16 @@ remaining cases are decided:
 
 1. **Multi-level override — not permitted.** A model may override parameters of its
    immediate children only, never grandchildren. This removes precedence ambiguity
-   entirely.
-2. **Cross-model cycles — treated as ordinary cycles.** Because overrides are pure
-   numbers and a child never refers to its parent (D30), such cycles cannot arise; the
-   evaluator still reports any cycle it finds.
-3. **Stale overrides — flagged and prompted.** If the child parameter is edited so the
+   entirely. Reading through nested submodels is allowed (D52).
+2. **Cross-model cycles — possible, and reported.** An override is an expression written in
+   the container, so a child's value can depend on its container's values (D53, D54). Cycles
+   across models are found on the expanded dependency graph and reported with the path
+   across instances. Nothing is applied when one is found (D34).
+3. **Stale overrides — kept, not applied, flagged.** If the child parameter is edited so the
    override is no longer a pure number, or if the parameter is deleted outright, the
-   override is marked stale and the user is prompted. Never silently dropped or applied.
+   override is marked stale and the user is prompted. It stays in the file; the child's own
+   value is used until the user fixes it with `set!` or `unset!`. Never silently dropped or
+   applied.
 
 ---
 
@@ -274,8 +294,20 @@ remaining cases are decided:
 - A name that matches several entities is an error that asks the user to rename one.
 - A reference to a deleted entity reports the entity's old name.
 - Only parameters are scalars; a shape name alone is not a value.
-- Nested references (`a.b.c`) are not supported yet; they arrive with submodels
-  ([#20](https://github.com/en-em/UltraSimple/issues/20)).
+- Nested references (`a.b.c`) are not supported yet. **Planned (D52,
+  [#20](https://github.com/en-em/UltraSimple/issues/20)):**
+  - Each segment after the head is resolved in the scope the previous one names: a submodel
+    names its child model, a shape names its fields, a parameter ends the path.
+  - Readable: a child's parameters (`leg.height`) and its shapes' dimensions
+    (`leg.foot.width`), to any depth (`a.b.height`). The value is the one after the
+    instance's overrides (D54).
+  - Identity form: `@<submodel>.@<parameter>`, `@<submodel>.@<shape>.width`,
+    `@<a>.@<b>.@<parameter>`. Users type and see names; the translation uses the loaded
+    child, and an entry keeps the old name as a fallback label when the child is unavailable.
+  - Errors: through an unresolved submodel — `submodel 'leg' is unresolved (file not found),
+    so 'leg.height' cannot be used`; an ambiguous name in the child names the child file; a
+    name deleted in the child reports its old name from the child's tombstones.
+  - The string-typed qualified name becomes a structured `Reference` type.
 
 ### 7.2 Shape fields (usable after `shape.`)
 
@@ -324,7 +356,7 @@ remaining cases are decided:
 ```
 
 (Real ids are random UUIDv4 values.) The `overrides` and `hidden` lists of a submodel are not
-part of the file yet; they arrive with their commands (§9.3).
+part of the file yet; their format is described in §8.3.
 
 ### 8.1 Rules
 
@@ -341,7 +373,8 @@ part of the file yet; they arrive with their commands (§9.3).
   `shapes[0].attributes.x`.
 - A submodel entry has the required fields `id`, `name`, `path` and `coordinate_system`. The
   `path` is kept exactly as stored: relative to the folder of the file that holds the entry,
-  with `/` separators (D50). Loading does not read the child file.
+  with `/` separators (D50). Loading checks the child file only to report whether it can be
+  used (D51); nothing from the child is stored in the container.
 - A deleted submodel leaves a tombstone of kind `submodel`, so its id and name are kept like
   those of any other entity (D23, D29).
 - Coordinate systems may appear in any order.
@@ -355,15 +388,34 @@ part of the file yet; they arrive with their commands (§9.3).
 | Invalid JSON, missing or mistyped field (for a submodel, for example `submodels[0].path`), malformed UUID, unknown shape type or entity kind, newer `format_version`, an attribute value that is not text or a number | Load fails; the error carries the path in the file |
 | Duplicate id, empty name, dangling coordinate system or parent, parent cycle, tombstone clashing with a live entity | That entity is skipped with a warning |
 | A submodel entry with a duplicate id, an empty name, an empty path or a coordinate system that does not exist | That entry is skipped with a warning |
+| A submodel whose file is missing, unreadable, invalid, does not evaluate or would include itself (D51) | Loads; the instance is kept as unresolved and saved unchanged, with a warning such as `submodel 'leg': leg.usm: file not found` |
 | Duplicate names | Loads; warning asks the user to rename one entity |
 | Wrong dimension or position count | Loads; warning |
 | A number as an attribute value (model or shape) | Loads; converted to text, with a warning per attribute |
 
 A skipped entity is lost if the file is saved over. `edit` and `run` print the warnings and
-say so. (Submodels follow D51 instead for an unreadable child file: the instance is kept as
-unresolved, not skipped. Loading does not do this yet; see §9.3.)
+say so. An unresolved submodel is not skipped: it is kept, and saving does not change it.
 
 **TODO (design):** schema migration policy for future format versions.
+
+### 8.3 Overrides and hides in the file (D53) — Planned
+
+Each `submodels` entry may carry two more lists, absent meaning empty and always written:
+
+```json
+{"id": "...04", "name": "leg", "path": "leg.usm", "coordinate_system": "...01",
+ "overrides": [{"parameter": "<child parameter uuid>", "name": "height",
+                "expr": "@<container parameter uuid> / 2"}],
+ "hidden": [{"shape": "<child shape uuid>", "name": "foot"}]}
+```
+
+- `parameter` and `shape` are entity UUIDs inside the child file, so a rename there changes
+  nothing here. `name` is only a label for messages and for a child that is unavailable.
+- `expr` is an expression in the container's scope, in identity form (D27, D52); it may use
+  `@<submodel>.@<parameter>` references to children.
+- An override or hide whose entity no longer exists in the child is stale (D53). It loads,
+  it is kept, and it is reported with a warning. A missing field or a malformed UUID is a
+  load error with the path, for example `submodels[0].overrides[1].expr`.
 
 ---
 
@@ -396,6 +448,9 @@ identifiers (letters, digits, `_`, not starting with a digit). Vectors are writt
 | `set name = expr` | Change a parameter |
 | `set name.field = expr` | Change `width`, `height`, `depth`, `color` or `opacity` of a box |
 | `set name.field = (a, b, c)` | Change `size` or `position` of a box, `shift` or `rotate` of a coordinate system |
+| `set! sub.param = expr` | **Planned (D53).** Override a parameter of a child with an expression; see section 9.4 |
+| `unset! sub.param` | **Planned (D53).** Remove the override |
+| `hide sub.shape`, `show sub.shape` | **Planned (D53).** Hide or show a shape of a child |
 | `attr key = value` | Set a text attribute of the model, replacing any value the key already had (D49) |
 | `attr shape.key = value` | Set a text attribute of a shape; the shape is the part before the first dot |
 | `unattr key`, `unattr shape.key` | Remove an attribute; it is an error if there is no such key |
@@ -433,7 +488,7 @@ sub <name> [<path>] [in=<cs>]
 ```
 
 - **name** — required; a plain identifier, unique among all entities. It is the handle for the
-  later override, hide and reference syntax (`name.param`).
+  override, hide and reference syntax (`name.param`).
 - **path** — optional. If omitted it is `<name>.usm` (`sub leg` means `leg.usm`). A given path is
   used as written; no suffix is added. It may be quoted like an attribute value, so
   `sub leg "parts/oak leg.usm"` works.
@@ -453,31 +508,63 @@ Path rules:
 
 What `sub` checks. It fails and changes nothing if the file is missing or is not a valid model,
 if the child does not evaluate on its own, if the child would include the container directly or
-through other submodels (detected by canonical file path along the chain, to a depth of 32;
-a file further down the chain that cannot be read ends that branch and is not an error), or if
-the name is taken.
+through other submodels, or if the name is taken. The message shows the chain, for example
+`a.usm -> b.usm -> a.usm`. Cycles are found by **file identity** (`std::filesystem::equivalent`),
+not by path text, so differently cased paths, symbolic links and `..` cannot hide one; for a
+file that does not exist yet the normalised path text is compared. The chain is followed to a
+depth of 32; a deeper chain is refused with a message that says so. Including the same file twice,
+or through two children, is not a cycle. A file further down the chain that cannot be read ends
+that branch and is not a problem of this submodel.
 
 What is stored. The file has an optional top-level `submodels` array, always written; the
 format stays version 1 (D38). Each entry has `id`, `name`, `path` (as written) and
-`coordinate_system`; the `overrides` and `hidden` lists arrive with their commands. Tombstones
-have the kind `submodel`. Undo restores the instance record. The child's geometry is
-regenerated and never saved (D14). `list` shows, for example,
-`leg (submodel) -> leg.usm in CS1` under a `Submodels:` heading. Deleting a coordinate system
-also deletes the submodels placed in it (D44), and `rename` works as for other entities.
+`coordinate_system`; the `overrides` and `hidden` lists arrive with their commands (§8.3).
+Tombstones have the kind `submodel`. Undo restores the instance record. The child's geometry is
+regenerated and never saved (D14). Deleting a coordinate system also deletes the submodels
+placed in it (D44), and `rename` works as for other entities.
 
-Unresolved instances (D51). **Not built yet** ([#19](https://github.com/en-em/UltraSimple/issues/19)).
-Today, loading does not read child files, so a missing child is not noticed until `sub` is used
-again. The planned behaviour: a container with a missing or unreadable child loads with a
-warning, keeps the instance and saves it unchanged. An unresolved instance has no geometry, and
-it cannot be overridden or referred to; an expression that mentions it is an error that says
-so. It resolves again through the reload prompt (D15). `list` would show
-`leg (submodel, unresolved: file not found)`.
+Unresolved instances (D51). Loading checks every child file. A submodel whose file is missing
+(`file not found`), unreadable, invalid (`not a valid model file: ...`), does not evaluate
+(`does not evaluate: ...`) or would include itself (`it would include itself: a.usm -> b.usm ->
+a.usm`) stays in the container, is saved unchanged, and produces a load warning such as
+`submodel 'leg': leg.usm: file not found`. `list` shows `leg (submodel, unresolved: file not
+found) -> leg.usm in up`, and `leg (submodel) -> leg.usm in up` for a usable one, under a
+`Submodels:` heading. The status is read from the files each time, so it follows the disk. A
+new expression that refers to an unresolved submodel is refused with `submodel 'leg' is
+unresolved (...), so it cannot be used in an expression`. It resolves again through the reload
+prompt (D15, [#24](https://github.com/en-em/UltraSimple/issues/24)).
 
-Tracking: [#17](https://github.com/en-em/UltraSimple/issues/17) (the command) and
-[#18](https://github.com/en-em/UltraSimple/issues/18) (file storage) are built;
-[#19](https://github.com/en-em/UltraSimple/issues/19) (unresolved instances) and
-[#26](https://github.com/en-em/UltraSimple/issues/26) (include cycles found at load time) are
-open.
+Tracking: [#17](https://github.com/en-em/UltraSimple/issues/17),
+[#18](https://github.com/en-em/UltraSimple/issues/18),
+[#19](https://github.com/en-em/UltraSimple/issues/19) and
+[#26](https://github.com/en-em/UltraSimple/issues/26) are built.
+
+### 9.4 Overrides and hides (D52, D53, D54) — Planned
+
+```
+set! leg.height = table_height / 2     override a parameter of submodel leg
+unset! leg.height                      remove the override
+hide leg.foot                          hide a shape of leg
+show leg.foot                          show it again
+```
+
+- The first part names an immediate child; the second names a parameter (`set!`, `unset!`) or
+  a shape (`hide`, `show`) in it. Nothing deeper can be overridden or hidden (D17).
+- The value of `set!` is an expression in the container's scope. It may use the container's
+  parameters and values read from children (`leg.width`, `other.height`, `a.b.height`).
+- The target parameter must be a pure number in the child (D5). Overriding one that is an
+  expression, or one that does not exist, is an error.
+- `set` on a submodel's parameter fails with a hint to use `set!`; `set!` on anything that is
+  not a submodel's parameter fails with a hint to use `set`.
+- The override replaces the parameter's expression in that instance only. If the child has
+  `height = width` and the container sets `child.width = 42`, then `height` is 42 in that
+  instance. If the container sets `child.width = child.height`, that is a cycle and the
+  command fails with the path (D54).
+- `list` shows, under the instance, one line per override and one for hides:
+  `height = table_height / 2  (leg.usm: 0.9)`, `hidden: foot`. A stale override is marked:
+  `height = 0.7  [stale: parameter deleted in leg.usm]`.
+- Undo and redo cover all four commands, `rename` of the submodel changes nothing stored, and
+  deleting the submodel deletes its overrides and hides.
 
 ---
 
@@ -500,8 +587,8 @@ open.
   `CHECK_NEAR`).
 - Libraries: `ultrasimple_expr`, `ultrasimple_core`, `ultrasimple_io`, `ultrasimple_cmd`
   (parser, attribute syntax, names and submodel paths, no model dependency),
-  `ultrasimple_session` (session, config, appearance) and `ultrasimple_app`; the
-  `ultrasimple` executable and `ultrasimple_tests` link `ultrasimple_app`.
+  `ultrasimple_session` (session, config, appearance, submodel checks) and `ultrasimple_app`;
+  the `ultrasimple` executable and `ultrasimple_tests` link `ultrasimple_app`.
 
 ### 11.1 Command line
 
@@ -538,7 +625,7 @@ and the short state of each one.
 | 5 | Identity form on save, command-line tool, PROJECT.md refresh | Done (PR 5) |
 | 6 | **Text commands** to add and manipulate geometry, with undo/redo | Done (box and transforms: PR 6; parser and names: PR 7; session, undo, config: PR 11; `edit`, `run`, docs: PR 12) |
 | 6a | Text attributes on the model and its shapes: storage, `attr`, `unattr`, `list` (D47–D49) | Done (PR 13) |
-| 7 | Submodels: references, overrides, hides, reload prompt | In progress; tracking issue [#16](https://github.com/en-em/UltraSimple/issues/16). Done: the `sub` command and file storage (PR 29, #17 and #18). Open: unresolved instances, include cycles at load time, overrides, hides, nested references, attributes, the reload prompt |
+| 7 | Submodels: references, overrides, hides, reload prompt | In progress; tracking issue [#16](https://github.com/en-em/UltraSimple/issues/16). Done: the `sub` command and file storage (PR 29), unresolved instances and include cycles by file identity (PR 31). Designed (D52–D54): nested references, overrides and hides, evaluation across instances; implementation issues to follow. Open: attributes on submodels, changing a path, the reload prompt |
 | 8 | Geometry generation (meshes, 4x4 transforms) | After 7 |
 | 9 | Graphics: viewport, camera, GUI panels and sliders | After 8 |
 | 10 | Polish: attributes UI, colors, opacity, config file | Last |
@@ -555,16 +642,20 @@ and the short state of each one.
 
 ## 14. Status
 
-- Milestones 1–6 and 6a are complete. Milestone 7 has started: submodels can be added with
-  `sub`, are stored in the file, listed, deleted with their coordinate system, and survive
-  undo, redo, save and load (PR 29). The MIT license is in place (PR 15).
+- Milestones 1–6 and 6a are complete. Milestone 7 is in progress: submodels can be added with
+  `sub`, are stored in the file, listed, deleted with their coordinate system, checked at
+  load (unresolved ones are kept and reported), and survive undo, redo, save and load
+  (PR 29, PR 31). The MIT license is in place (PR 15).
 - A model can be created, edited with text commands (boxes, coordinate systems, parameters,
   color, opacity, text attributes and submodels), undone, saved, loaded and evaluated from the
   command line.
-- Next, in milestone 7 ([#16](https://github.com/en-em/UltraSimple/issues/16)): unresolved
-  submodels (#19) and include cycles at load time (#26), which are designed; then overrides,
-  hides, nested references, attributes on submodels and the reload prompt, which still need
-  design.
+- Designed on 14 Dec 2026 and not built: nested references (D52), override and hide commands
+  (D53) and evaluation over an expanded graph (D54). D30 was redone because cycles can span
+  models.
+- Next, in milestone 7 ([#16](https://github.com/en-em/UltraSimple/issues/16)): the structured
+  reference type, the expanded graph with child scopes and cross-model cycle messages, then
+  the `set!`, `unset!`, `hide` and `show` commands with the file format. Attributes on
+  submodels, changing a path and the reload prompt still need design.
 
 ---
 
@@ -579,6 +670,8 @@ and the short state of each one.
 - [X] Decide whether attribute values are text or may be numbers too — text only (D47).
 - [X] Decide the `sub` syntax, path base and unresolved children — D50, D51.
 - [X] Confirm license — MIT, with a note on AI-generated material (README, PR 15).
+- [X] Decide nested references, override and hide syntax and evaluation across models —
+  D52, D53, D54.
 
 ---
 
@@ -587,25 +680,25 @@ and the short state of each one.
 Resolved for milestone 6 (see D38–D46): command grammar, coordinate-system transforms,
 naming and the working coordinate system. Resolved for milestone 6a (D47–D49): the
 attribute value type, the attribute commands and attributes on the model. Resolved for
-milestone 7 so far (D50, D51): the `sub` command, the path base and unresolved children.
+milestone 7 so far: the `sub` command, the path base and unresolved children (D50, D51),
+nested references (D52), override and hide commands (D53) and evaluation across instances
+(D54).
 
 Still open. Items for milestone 7 are GitHub issues under
 [#16](https://github.com/en-em/UltraSimple/issues/16); discuss and settle them there, then record
 the decision in §4.
 
 1. **Truncated pyramid.** Its five dimensions have no field names yet.
-2. **Qualified identifiers.** Eventually resolve only the head and pass the rest to the
-   named shape or submodel, and use a structured type instead of a string.
-   [#20](https://github.com/en-em/UltraSimple/issues/20)
+2. ~~**Qualified identifiers.**~~ Resolved by D52 ([#20](https://github.com/en-em/UltraSimple/issues/20));
+   the implementation is open.
 3. **Other primitives.** Only `box` can be created from text commands.
 4. **Grammar document.** An EBNF for expressions and commands, and a fixed error message
    format (§7.2 TODO).
 5. **Attributes on submodels.** Same commands as for shapes; decide how a container shows and
    overrides the attributes of a contained model.
    [#23](https://github.com/en-em/UltraSimple/issues/23)
-6. **Override and hide commands.** The syntax for overriding a child's parameters and hiding
-   its shapes, and how `list` shows them.
-   [#21](https://github.com/en-em/UltraSimple/issues/21)
+6. ~~**Override and hide commands.**~~ Resolved by D53
+   ([#21](https://github.com/en-em/UltraSimple/issues/21)); the implementation is open.
 7. **Removing and replacing submodels.** `delete` already covers removal with dependents (D44);
    decide whether a command can change the path of an existing instance.
    [#27](https://github.com/en-em/UltraSimple/issues/27)
@@ -638,9 +731,11 @@ Items 1, 3 and 4 have no issue yet; they are not part of milestone 7.
   `a`.
 - `json_format.cpp` is the only code that touches nlohmann-json for model files; the config
   reader in `cmd/config.cpp` also uses it.
-- Submodels are stored and listed but contribute nothing yet: they are not evaluated, have no
-  geometry and cannot be overridden or referenced. Loading does not read child files, so a
-  missing child is not reported (#19), and an include loop is only caught when `sub` is used
-  (#26).
-- The loop check in `sub` compares canonical file paths, so on a case-insensitive file system
-  two spellings of one file can slip through (#26).
+- Submodels are stored, listed and checked but contribute nothing yet: they are not evaluated,
+  have no geometry, cannot be overridden or hidden, and expressions cannot read their values
+  (D52–D54 are designed, not built).
+- Child files are re-read on every `list` and on every edit that adds an expression referring
+  to a submodel; there is no cache.
+- A cycle through the container file itself is found by file identity only when that file
+  exists on disk; for a model that was never saved, a differently cased spelling of its own
+  name is not recognised.
