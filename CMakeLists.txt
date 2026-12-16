@@ -34,14 +34,6 @@ add_library(ultrasimple_core
 )
 target_link_libraries(ultrasimple_core PUBLIC ultrasimple_expr)
 
-add_library(ultrasimple_geom
-    src/geom/math.cpp
-    src/geom/mesh.cpp
-    src/geom/scene.cpp
-    src/geom/transform.cpp
-)
-target_link_libraries(ultrasimple_geom PUBLIC ultrasimple_core)
-
 add_library(ultrasimple_io
     src/io/file_data.cpp
     src/io/file_util.cpp
@@ -74,15 +66,21 @@ add_library(ultrasimple_app
 )
 target_link_libraries(ultrasimple_app PUBLIC ultrasimple_io ultrasimple_session)
 
-add_executable(ultrasimple src/main.cpp)
-target_link_libraries(ultrasimple PRIVATE ultrasimple_app)
-
+# The window. Only built with ULTRASIMPLE_BUILD_UI=ON; the headless libraries and
+# tests do not depend on it, except that 'view' in ultrasimple_app calls it.
 if(ULTRASIMPLE_BUILD_UI)
     find_package(glfw3 CONFIG REQUIRED)
+    find_package(glad CONFIG REQUIRED)
     find_package(imgui CONFIG REQUIRED)
-    target_link_libraries(ultrasimple PRIVATE glfw imgui::imgui)
-    target_compile_definitions(ultrasimple PRIVATE ULTRASIMPLE_WITH_UI=1)
+    add_library(ultrasimple_ui src/ui/viewer.cpp)
+    target_include_directories(ultrasimple_ui PUBLIC src)
+    target_link_libraries(ultrasimple_ui PUBLIC glfw glad::glad imgui::imgui)
+    target_link_libraries(ultrasimple_app PUBLIC ultrasimple_ui)
+    target_compile_definitions(ultrasimple_app PRIVATE ULTRASIMPLE_WITH_UI=1)
 endif()
+
+add_executable(ultrasimple src/main.cpp)
+target_link_libraries(ultrasimple PRIVATE ultrasimple_app)
 
 if(ULTRASIMPLE_BUILD_TESTS)
     enable_testing()
@@ -99,10 +97,6 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/evaluator_tests.cpp
         tests/expression_text_tests.cpp
         tests/file_util_tests.cpp
-        tests/geom_math_tests.cpp
-        tests/geom_mesh_tests.cpp
-        tests/geom_scene_tests.cpp
-        tests/geom_transform_tests.cpp
         tests/identity_save_tests.cpp
         tests/json_tests.cpp
         tests/name_generator_tests.cpp
@@ -118,7 +112,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/unresolved_submodel_tests.cpp
         tests/uuid_reference_tests.cpp
     )
-    target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_app ultrasimple_geom)
+    target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_app)
     target_include_directories(ultrasimple_tests PRIVATE tests)
     add_test(NAME ultrasimple_tests COMMAND ultrasimple_tests)
 endif()

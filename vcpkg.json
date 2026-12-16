@@ -6,7 +6,11 @@
   "dependencies": [
     "glm",
     "nlohmann-json",
+    "glad",
     "glfw3",
-    "imgui"
+    {
+      "name": "imgui",
+      "features": ["glfw-binding", "opengl3-binding"]
+    }
   ]
 }

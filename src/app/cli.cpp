@@ -22,6 +22,10 @@
 #include "io/snapshot.hpp"
 #include "io/file_data.hpp"
 
+#ifdef ULTRASIMPLE_WITH_UI
+#include "ui/viewer.hpp"
+#endif
+
 namespace ultrasimple::app {
 namespace {
 
@@ -31,6 +35,7 @@ void print_usage(std::ostream& out) {
            "Commands:\n"
            "  new <file.usm>               Create an empty model (refuses to overwrite a file)\n"
            "  check <file.usm>             Load a model, evaluate it and print a summary\n"
+           "  view <file.usm>              Show a model in a window (needs a build with the interface)\n"
            "  edit <file.usm>              Edit a model interactively (type 'help' inside)\n"
            "  run <file.usm> <script>      Apply a script of edit commands; stops at the first error\n"
            "  version                      Print the version\n"
@@ -65,13 +70,17 @@ int command_new(const std::string& path, std::ostream& out, std::ostream& err) {
     return kExitOk;
 }
 
-int command_check(const std::string& path, std::ostream& out, std::ostream& err) {
+// Reads and loads a model file and prints its load warnings to `out`. On
+// failure reports to `err`, sets `status` and returns nothing.
+std::optional<io::LoadResult> load_model(const std::string& path, std::ostream& out,
+                                         std::ostream& err, int& status) {
     std::string text;
     try {
         text = io::read_text_file(path);
     } catch (const std::exception& error) {
         err << "error: " << error.what() << '\n';
-        return kExitUsage;
+        status = kExitUsage;
+        return std::nullopt;
     }
 
     std::optional<io::LoadResult> loaded;
@@ -79,20 +88,34 @@ int command_check(const std::string& path, std::ostream& out, std::ostream& err)
         loaded.emplace(io::build_document(io::parse_json_text(text)));
     } catch (const io::FormatError& error) {
         err << "error: " << path << ": " << error.what() << '\n';
-        return kExitInvalidFile;
+        status = kExitInvalidFile;
+        return std::nullopt;
     }
-    core::Document& document = loaded->document;
 
     for (const std::string& warning : loaded->warnings) {
         out << "warning: " << warning << '\n';
     }
+    return loaded;
+}
+
+void report_problems(const core::EvaluationReport& report, std::ostream& err) {
+    for (const auto& problem : report.problems) {
+        err << "error: " << problem.message << '\n';
+    }
+}
+
+int command_check(const std::string& path, std::ostream& out, std::ostream& err) {
+    int status = kExitOk;
+    std::optional<io::LoadResult> loaded = load_model(path, out, err, status);
+    if (!loaded.has_value()) {
+        return status;
+    }
+    core::Document& document = loaded->document;
 
     core::ModelEvaluator evaluator(document);
     const core::EvaluationReport report = evaluator.evaluate();
     if (!report.ok()) {
-        for (const auto& problem : report.problems) {
-            err << "error: " << problem.message << '\n';
-        }
+        report_problems(report, err);
         return kExitEvaluation;
     }
 
@@ -117,6 +140,41 @@ int command_check(const std::string& path, std::ostream& out, std::ostream& err)
         out << '\n';
     }
     return kExitOk;
+}
+
+// Loads and evaluates like 'check', then opens the window. A build without the
+// interface reports that after the model has been checked.
+int command_view(const std::string& path, std::ostream& out, std::ostream& err) {
+    int status = kExitOk;
+    std::optional<io::LoadResult> loaded = load_model(path, out, err, status);
+    if (!loaded.has_value()) {
+        return status;
+    }
+    core::Document& document = loaded->document;
+
+    core::ModelEvaluator evaluator(document);
+    const core::EvaluationReport report = evaluator.evaluate();
+    if (!report.ok()) {
+        report_problems(report, err);
+        return kExitEvaluation;
+    }
+
+#ifdef ULTRASIMPLE_WITH_UI
+    ui::ViewerInfo info;
+    info.file = std::filesystem::path(path).filename().string();
+    info.title = "UltraSimple - " + info.file;
+    info.shape_count = document.shape_count();
+    info.warnings = loaded->warnings;
+    const ui::ViewerResult result = ui::run_viewer(info);
+    if (!result.ok) {
+        err << "error: " << result.error << '\n';
+        return kExitUsage;
+    }
+    return kExitOk;
+#else
+    err << "error: this build has no graphical interface; rebuild with -DULTRASIMPLE_BUILD_UI=ON\n";
+    return kExitUsage;
+#endif
 }
 
 // Removes "--config <path>" from `args`. Returns false after reporting if the
@@ -220,6 +278,14 @@ int command_run(const std::string& path, const std::string& script_path, const c
 
 }  // namespace
 
+bool has_graphical_interface() noexcept {
+#ifdef ULTRASIMPLE_WITH_UI
+    return true;
+#else
+    return false;
+#endif
+}
+
 int run_cli(const std::vector<std::string>& original_args, std::istream& in, std::ostream& out,
             std::ostream& err) {
     std::vector<std::string> args = original_args;
@@ -242,14 +308,17 @@ int run_cli(const std::vector<std::string>& original_args, std::istream& in, std
         print_usage(out);
         return kExitOk;
     }
-    if (command == "new" || command == "check") {
+    if (command == "new" || command == "check" || command == "view") {
         if (args.size() != 2) {
             err << "error: '" << command << "' takes exactly one file argument\n";
             print_usage(err);
             return kExitUsage;
         }
-        return command == "new" ? command_new(args[1], out, err)
-                                : command_check(args[1], out, err);
+        if (command == "new") {
+            return command_new(args[1], out, err);
+        }
+        return command == "check" ? command_check(args[1], out, err)
+                                  : command_view(args[1], out, err);
     }
     if (command == "edit" || command == "run") {
         const bool editing = command == "edit";

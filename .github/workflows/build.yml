@@ -11,16 +11,29 @@ env:
 
 jobs:
   build:
+    name: ${{ matrix.os }} (interface ${{ matrix.ui }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             triplet: x64-linux
+            ui: 'OFF'
+          - os: ubuntu-latest
+            triplet: x64-linux
+            ui: 'ON'
           - os: windows-latest
             triplet: x64-windows
+            ui: 'OFF'
+          - os: windows-latest
+            triplet: x64-windows
+            ui: 'ON'
           - os: macos-latest
             triplet: arm64-osx
+            ui: 'OFF'
+          - os: macos-latest
+            triplet: arm64-osx
+            ui: 'ON'
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -31,7 +44,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y autoconf autoconf-archive automake libtool \
-            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libgl1-mesa-dev libglu1-mesa-dev
 
       - name: Restore vcpkg downloads
         uses: actions/cache@v4
@@ -73,6 +87,7 @@ jobs:
           -DCMAKE_TOOLCHAIN_FILE=${{ env.VCPKG_ROOT }}/scripts/buildsystems/vcpkg.cmake
           -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
           -DCMAKE_BUILD_TYPE=Release
+          -DULTRASIMPLE_BUILD_UI=${{ matrix.ui }}
 
       - name: Build
         run: cmake --build build --config Release

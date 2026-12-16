@@ -12,6 +12,9 @@ inline constexpr int kExitInvalidFile = 2;  // the file is not a valid model
 inline constexpr int kExitEvaluation = 3;   // the model loads but does not evaluate
 inline constexpr int kExitScript = 4;       // 'run': a command in the script failed
 
+// True when this build can open a window (built with ULTRASIMPLE_BUILD_UI=ON).
+[[nodiscard]] bool has_graphical_interface() noexcept;
+
 // Runs one command-line invocation. `args` excludes the program name.
 // Normal output goes to `out`, errors and diagnostics to `err`. `in` is where
 // 'edit' reads its commands from.
