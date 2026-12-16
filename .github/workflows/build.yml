@@ -18,32 +18,32 @@ jobs:
         include:
           - os: ubuntu-latest
             triplet: x64-linux
-            generator: Ninja
+            generator_args: '-G Ninja'
             ui: 'OFF'
           - os: ubuntu-latest
             triplet: x64-linux
-            generator: Ninja
+            generator_args: '-G Ninja'
             ui: 'ON'
           # The x64-windows triplet builds libraries with MSVC, so these jobs
-          # must compile with MSVC too; a mixed toolchain fails to link. The
-          # Visual Studio generator picks MSVC itself and needs no Ninja.
+          # must compile with MSVC too; a mixed toolchain fails to link. No
+          # generator is named: CMake then picks the newest Visual Studio on the
+          # runner (windows-latest moved from Visual Studio 2022 to 2026, so
+          # 'Visual Studio 17 2022' is not found any more) and needs no Ninja.
           - os: windows-latest
             triplet: x64-windows
-            generator: Visual Studio 17 2022
-            platform: '-A x64'
+            generator_args: '-A x64'
             ui: 'OFF'
           - os: windows-latest
             triplet: x64-windows
-            generator: Visual Studio 17 2022
-            platform: '-A x64'
+            generator_args: '-A x64'
             ui: 'ON'
           - os: macos-latest
             triplet: arm64-osx
-            generator: Ninja
+            generator_args: '-G Ninja'
             ui: 'OFF'
           - os: macos-latest
             triplet: arm64-osx
-            generator: Ninja
+            generator_args: '-G Ninja'
             ui: 'ON'
     runs-on: ${{ matrix.os }}
 
@@ -94,7 +94,7 @@ jobs:
       - name: Configure
         run: >
           cmake -B build -S .
-          -G "${{ matrix.generator }}" ${{ matrix.platform }}
+          ${{ matrix.generator_args }}
           -DCMAKE_TOOLCHAIN_FILE=${{ env.VCPKG_ROOT }}/scripts/buildsystems/vcpkg.cmake
           -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
           -DCMAKE_BUILD_TYPE=Release
