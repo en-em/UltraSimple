@@ -299,4 +299,21 @@ std::optional<double> ModelEvaluator::dimension_value(const Uuid& shape,
     return it == values_.end() ? std::nullopt : std::optional<double>{it->second};
 }
 
+std::optional<double> ModelEvaluator::shift_value(const Uuid& coordinate_system,
+                                                  std::size_t axis) const {
+    const auto it = values_.find(shift_key(coordinate_system, axis));
+    return it == values_.end() ? std::nullopt : std::optional<double>{it->second};
+}
+
+std::optional<double> ModelEvaluator::rotate_value(const Uuid& coordinate_system,
+                                                   std::size_t axis) const {
+    const auto it = values_.find(rotate_key(coordinate_system, axis));
+    return it == values_.end() ? std::nullopt : std::optional<double>{it->second};
+}
+
+std::optional<double> ModelEvaluator::position_value(const Uuid& shape, std::size_t axis) const {
+    const auto it = values_.find(position_key(shape, axis));
+    return it == values_.end() ? std::nullopt : std::optional<double>{it->second};
+}
+
 }  // namespace ultrasimple::core
