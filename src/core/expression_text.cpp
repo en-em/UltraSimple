@@ -5,7 +5,7 @@
 #include <optional>
 #include <utility>
 
-#include "core/qualified_name.hpp"
+#include "core/reference.hpp"
 #include "expr/error.hpp"
 #include "expr/lexer.hpp"
 
@@ -19,7 +19,7 @@ struct HeadOutcome {
     std::string problem;
 };
 
-using HeadRewriter = std::function<HeadOutcome(const std::string& head)>;
+using HeadRewriter = std::function<HeadOutcome(const Reference::Segment& head)>;
 
 RewriteResult rewrite(std::string_view text, const HeadRewriter& rewrite_head) {
     RewriteResult result{std::string(text), {}};
@@ -50,13 +50,14 @@ RewriteResult rewrite(std::string_view text, const HeadRewriter& rewrite_head) {
             continue;
         }
 
-        const auto name = QualifiedName::parse(token.text);
-        if (!name.has_value()) {
-            result.unresolved.push_back("malformed reference '" + token.text + "'");
+        const ReferenceParse parsed = Reference::parse(token.text);
+        if (!parsed.reference.has_value()) {
+            result.unresolved.push_back(parsed.error);
             continue;
         }
+        const Reference& reference = *parsed.reference;
 
-        HeadOutcome outcome = rewrite_head(std::string(name->head()));
+        HeadOutcome outcome = rewrite_head(reference.head());
         if (!outcome.problem.empty()) {
             result.unresolved.push_back(std::move(outcome.problem));
         }
@@ -64,8 +65,8 @@ RewriteResult rewrite(std::string_view text, const HeadRewriter& rewrite_head) {
             continue;
         }
         std::string rewritten = std::move(*outcome.replacement);
-        if (name->is_qualified()) {
-            rewritten += "." + name->tail().to_string();
+        if (reference.is_nested()) {
+            rewritten += "." + reference.tail().to_string();
         }
         edits.push_back({token.position, token.text.size(), std::move(rewritten)});
     }
@@ -97,33 +98,29 @@ bool is_plain_identifier(std::string_view name) {
 }
 
 RewriteResult to_identity_form(const Document& document, std::string_view text) {
-    return rewrite(text, [&document](const std::string& head) -> HeadOutcome {
-        if (head.front() == '@') {
+    return rewrite(text, [&document](const Reference::Segment& head) -> HeadOutcome {
+        if (head.is_identity()) {
             return {};
         }
-        const auto candidates = document.candidates_for(head);
+        const auto candidates = document.candidates_for(head.name);
         if (candidates.size() == 1) {
             return {"@" + candidates.front().str(), {}};
         }
         if (candidates.empty()) {
-            return {std::nullopt, "unknown name '" + head + "'"};
+            return {std::nullopt, "unknown name '" + head.name + "'"};
         }
-        return {std::nullopt, "ambiguous name '" + head + "'"};
+        return {std::nullopt, "ambiguous name '" + head.name + "'"};
     });
 }
 
 RewriteResult to_display_form(const Document& document, std::string_view text) {
-    return rewrite(text, [&document](const std::string& head) -> HeadOutcome {
-        if (head.front() != '@') {
+    return rewrite(text, [&document](const Reference::Segment& head) -> HeadOutcome {
+        if (!head.is_identity()) {
             return {};
         }
-        Uuid id;
-        if (!Uuid::parse(std::string_view(head).substr(1), id)) {
-            return {std::nullopt, "malformed UUID reference '" + head + "'"};
-        }
-        const NamedEntity* entity = document.entity(id);
+        const NamedEntity* entity = document.entity(head.id);
         if (entity == nullptr) {
-            return {std::nullopt, "'" + head + "' refers to a deleted or unknown entity"};
+            return {std::nullopt, "'" + head.to_string() + "' refers to a deleted or unknown entity"};
         }
         const std::string& name = entity->name();
         if (!is_plain_identifier(name)) {

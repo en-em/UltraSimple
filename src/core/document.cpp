@@ -4,17 +4,6 @@
 #include <utility>
 
 namespace ultrasimple::core {
-namespace {
-
-std::string qualified_base(std::string_view qualified) {
-    const auto separator = qualified.rfind('.');
-    if (separator == std::string_view::npos) {
-        return {};
-    }
-    return std::string(qualified.substr(0, separator));
-}
-
-}  // namespace
 
 Document::Document() {
     const Uuid id = add_coordinate_system("origin");
@@ -246,34 +235,6 @@ std::vector<std::string> Document::ambiguous_names() const {
     }
     std::sort(result.begin(), result.end());
     return result;
-}
-
-std::optional<std::string> Document::resolve_qualified(std::string_view qualified) const {
-    const auto separator = qualified.rfind('.');
-    if (separator == std::string_view::npos) {
-        return std::nullopt;
-    }
-
-    const std::string base = qualified_base(qualified);
-    const std::string_view field = qualified.substr(separator + 1);
-    const auto matches = candidates_for(base);
-    if (matches.size() != 1) {
-        return std::nullopt;
-    }
-
-    const Shape* owner = shape(matches.front());
-    if (owner == nullptr) {
-        return std::nullopt;
-    }
-
-    const auto& dimensions = owner->dimensions();
-    for (std::size_t i = 0; i < dimensions.size() && i < 3; ++i) {
-        static constexpr const char* kNames[] = {"width", "height", "depth"};
-        if (field == kNames[i]) {
-            return dimensions[i];
-        }
-    }
-    return std::nullopt;
 }
 
 }  // namespace ultrasimple::core

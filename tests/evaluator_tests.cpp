@@ -2,14 +2,12 @@
 
 #include "core/document.hpp"
 #include "core/evaluator.hpp"
-#include "core/qualified_name.hpp"
 #include "core/shape.hpp"
 #include "test_framework.hpp"
 
 using ultrasimple::core::Document;
 using ultrasimple::core::ModelEvaluator;
 using ultrasimple::core::PrimitiveType;
-using ultrasimple::core::QualifiedName;
 using ultrasimple::core::Uuid;
 using ultrasimple::expr::ErrorKind;
 
@@ -33,38 +31,6 @@ bool mentions(const ultrasimple::core::EvaluationReport& report, const std::stri
 }
 
 }  // namespace
-
-// ---- QualifiedName ----
-
-TEST(qualified_name_splits_components) {
-    const auto name = QualifiedName::parse("C1.height");
-    CHECK(name.has_value());
-    CHECK(name->components().size() == 2);
-    CHECK(name->head() == "C1");
-    CHECK(name->tail().head() == "height");
-    CHECK(name->is_qualified());
-}
-
-TEST(qualified_name_without_dot_is_not_qualified) {
-    const auto name = QualifiedName::parse("w");
-    CHECK(name.has_value());
-    CHECK(!name->is_qualified());
-    CHECK(name->tail().empty());
-}
-
-TEST(qualified_name_rejects_empty_components) {
-    CHECK(!QualifiedName::parse("").has_value());
-    CHECK(!QualifiedName::parse("C1..height").has_value());
-    CHECK(!QualifiedName::parse("C1.").has_value());
-    CHECK(!QualifiedName::parse(".C1").has_value());
-}
-
-TEST(qualified_name_round_trips) {
-    const auto name = QualifiedName::parse("a.b.c");
-    CHECK(name.has_value());
-    CHECK(name->to_string() == "a.b.c");
-    CHECK(name->tail().to_string() == "b.c");
-}
 
 // ---- Evaluation ----
 

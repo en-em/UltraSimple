@@ -5,7 +5,7 @@
 #include <utility>
 
 #include "core/dependency_graph.hpp"
-#include "core/qualified_name.hpp"
+#include "core/reference.hpp"
 #include "core/shape.hpp"
 #include "expr/ast.hpp"
 #include "expr/evaluator.hpp"
@@ -84,33 +84,28 @@ EvaluationProblem unknown(std::string message) {
     return {expr::ErrorKind::UnknownIdentifier, std::move(message)};
 }
 
-// Finds the entities an expression head may refer to. A head starting with
-// '@' is an identity reference and must name exactly one live entity; any
-// other head is a user-facing name and may match zero, one or several.
+// Finds the entities the head of a reference may refer to. An identity head
+// must name exactly one live entity; a name head is user-facing text and may
+// match zero, one or several.
 std::optional<EvaluationProblem> find_candidates(const Document& document,
-                                                 const std::string& head,
+                                                 const Reference::Segment& head,
                                                  std::vector<Uuid>& candidates) {
-    if (head.front() != '@') {
-        candidates = document.candidates_for(head);
+    if (!head.is_identity()) {
+        candidates = document.candidates_for(head.name);
         if (candidates.empty()) {
-            return unknown("unknown name '" + head + "'");
+            return unknown("unknown name '" + head.name + "'");
         }
         return std::nullopt;
     }
 
-    Uuid id;
-    if (!Uuid::parse(std::string_view(head).substr(1), id)) {
-        return EvaluationProblem{expr::ErrorKind::Parse,
-                                 "malformed UUID reference '" + head + "'"};
-    }
-    if (document.entity(id) != nullptr) {
-        candidates.push_back(id);
+    if (document.entity(head.id) != nullptr) {
+        candidates.push_back(head.id);
         return std::nullopt;
     }
-    if (const Tombstone* stone = document.tombstone(id)) {
-        return unknown("'" + head + "' refers to deleted entity '" + stone->name + "'");
+    if (const Tombstone* stone = document.tombstone(head.id)) {
+        return unknown("'" + head.to_string() + "' refers to deleted entity '" + stone->name + "'");
     }
-    return unknown("no entity with identity '" + head + "'");
+    return unknown("no entity with identity '" + head.to_string() + "'");
 }
 
 // Translates the name used in an expression into the key of the node it
@@ -119,14 +114,15 @@ std::optional<EvaluationProblem> find_candidates(const Document& document,
 std::optional<EvaluationProblem> resolve_reference(const Document& document,
                                                    const std::string& variable,
                                                    std::string& key_out) {
-    const auto qualified = QualifiedName::parse(variable);
-    if (!qualified.has_value()) {
-        return EvaluationProblem{expr::ErrorKind::Parse, "malformed reference '" + variable + "'"};
+    const ReferenceParse parsed = Reference::parse(variable);
+    if (!parsed.reference.has_value()) {
+        return EvaluationProblem{expr::ErrorKind::Parse, parsed.error};
     }
+    const Reference& reference = *parsed.reference;
 
-    const std::string head(qualified->head());
+    const std::string head = reference.head().to_string();
     std::vector<Uuid> candidates;
-    if (const auto problem = find_candidates(document, head, candidates)) {
+    if (const auto problem = find_candidates(document, reference.head(), candidates)) {
         return problem;
     }
     if (candidates.size() > 1) {
@@ -136,7 +132,7 @@ std::optional<EvaluationProblem> resolve_reference(const Document& document,
     }
     const Uuid& target = candidates.front();
 
-    if (!qualified->is_qualified()) {
+    if (!reference.is_nested()) {
         if (document.parameter(target) == nullptr) {
             return unknown("'" + head + "' is not a scalar parameter");
         }
@@ -149,14 +145,15 @@ std::optional<EvaluationProblem> resolve_reference(const Document& document,
         return unknown("'" + head + "' has no fields");
     }
 
-    const QualifiedName rest = qualified->tail();
-    if (rest.is_qualified()) {
+    const Reference rest = reference.tail();
+    if (rest.is_nested()) {
         return unknown("nested reference '" + variable + "' is not supported");
     }
 
-    const auto index = field_index(shape->type(), rest.head());
+    const std::string field = rest.head().to_string();
+    const auto index = field_index(shape->type(), field);
     if (!index.has_value() || *index >= shape->dimensions().size()) {
-        return unknown("'" + head + "' has no field '" + std::string(rest.head()) + "'");
+        return unknown("'" + head + "' has no field '" + field + "'");
     }
     key_out = dimension_key(target, *index);
     return std::nullopt;
