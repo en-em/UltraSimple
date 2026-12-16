@@ -27,7 +27,7 @@ add_library(ultrasimple_core
     src/core/evaluator.cpp
     src/core/expression_text.cpp
     src/core/parameter.cpp
-    src/core/qualified_name.cpp
+    src/core/reference.cpp
     src/core/shape.cpp
     src/core/uuid.cpp
     src/core/version.cpp
@@ -95,6 +95,8 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/json_tests.cpp
         tests/name_generator_tests.cpp
         tests/persistence_flow_tests.cpp
+        tests/reference_integration_tests.cpp
+        tests/reference_tests.cpp
         tests/restore_tests.cpp
         tests/session_tests.cpp
         tests/shell_tests.cpp

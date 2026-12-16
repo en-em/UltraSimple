@@ -143,36 +143,6 @@ TEST(clean_document_reports_no_ambiguous_names) {
     CHECK(document.ambiguous_names().empty());
 }
 
-TEST(qualified_name_resolves_to_the_dimension_expression) {
-    Document document;
-    const Uuid system = document.resolve_or_throw("origin");
-    const Uuid shape_id = document.add_shape("C1", PrimitiveType::Cuboid, system);
-    document.shape(shape_id)->set_dimensions({"1", "2", "3"});
-
-    const auto width = document.resolve_qualified("C1.width");
-    const auto height = document.resolve_qualified("C1.height");
-    const auto depth = document.resolve_qualified("C1.depth");
-
-    CHECK(width.has_value());
-    CHECK(width.value() == "1");
-    CHECK(height.has_value());
-    CHECK(height.value() == "2");
-    CHECK(depth.has_value());
-    CHECK(depth.value() == "3");
-}
-
-TEST(qualified_name_with_unknown_field_is_unresolved) {
-    Document document;
-    const Uuid system = document.resolve_or_throw("origin");
-    document.add_shape("C1", PrimitiveType::Cuboid, system);
-    CHECK(!document.resolve_qualified("C1.nonexistent").has_value());
-}
-
-TEST(qualified_name_without_separator_is_unresolved) {
-    const Document document;
-    CHECK(!document.resolve_qualified("C1").has_value());
-}
-
 TEST(empty_name_is_rejected) {
     Document document;
     bool caught = false;

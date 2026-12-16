@@ -107,9 +107,6 @@ public:
     [[nodiscard]] std::vector<Uuid> candidates_for(std::string_view name) const;
     [[nodiscard]] std::vector<std::string> ambiguous_names() const;
 
-    // --- Resolution of qualified names (shape.dimension) ---
-    [[nodiscard]] std::optional<std::string> resolve_qualified(std::string_view qualified) const;
-
     [[nodiscard]] const std::string& default_coordinate_system() const noexcept {
         return default_coordinate_system_;
     }
