@@ -34,6 +34,17 @@ add_library(ultrasimple_core
 )
 target_link_libraries(ultrasimple_core PUBLIC ultrasimple_expr)
 
+add_library(ultrasimple_geom
+    src/geom/guides.cpp
+    src/geom/math.cpp
+    src/geom/mesh.cpp
+    src/geom/scene.cpp
+    src/geom/scene_bounds.cpp
+    src/geom/transform.cpp
+    src/geom/view.cpp
+)
+target_link_libraries(ultrasimple_geom PUBLIC ultrasimple_core)
+
 add_library(ultrasimple_io
     src/io/file_data.cpp
     src/io/file_util.cpp
@@ -72,9 +83,12 @@ if(ULTRASIMPLE_BUILD_UI)
     find_package(glfw3 CONFIG REQUIRED)
     find_package(glad CONFIG REQUIRED)
     find_package(imgui CONFIG REQUIRED)
-    add_library(ultrasimple_ui src/ui/viewer.cpp)
+    add_library(ultrasimple_ui
+        src/ui/renderer.cpp
+        src/ui/viewer.cpp
+    )
     target_include_directories(ultrasimple_ui PUBLIC src)
-    target_link_libraries(ultrasimple_ui PUBLIC glfw glad::glad imgui::imgui)
+    target_link_libraries(ultrasimple_ui PUBLIC ultrasimple_geom glfw glad::glad imgui::imgui)
     target_link_libraries(ultrasimple_app PUBLIC ultrasimple_ui)
     target_compile_definitions(ultrasimple_app PRIVATE ULTRASIMPLE_WITH_UI=1)
 endif()
@@ -97,6 +111,13 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/evaluator_tests.cpp
         tests/expression_text_tests.cpp
         tests/file_util_tests.cpp
+        tests/geom_guides_tests.cpp
+        tests/geom_math_tests.cpp
+        tests/geom_mesh_tests.cpp
+        tests/geom_scene_bounds_tests.cpp
+        tests/geom_scene_tests.cpp
+        tests/geom_transform_tests.cpp
+        tests/geom_view_tests.cpp
         tests/identity_save_tests.cpp
         tests/json_tests.cpp
         tests/name_generator_tests.cpp
@@ -112,7 +133,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/unresolved_submodel_tests.cpp
         tests/uuid_reference_tests.cpp
     )
-    target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_app)
+    target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_app ultrasimple_geom)
     target_include_directories(ultrasimple_tests PRIVATE tests)
     add_test(NAME ultrasimple_tests COMMAND ultrasimple_tests)
 endif()

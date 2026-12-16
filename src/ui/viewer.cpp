@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <string>
 
+#include "ui/renderer.hpp"
+
 namespace ultrasimple::ui {
 namespace {
 
@@ -39,7 +41,7 @@ void draw_overlay(const ViewerInfo& info) {
     if (ImGui::Begin("overlay", nullptr, flags)) {
         ImGui::Text("%s", info.file.c_str());
         ImGui::Text("%.0f frames per second", static_cast<double>(ImGui::GetIO().Framerate));
-        ImGui::Text("%zu shape(s)", info.shape_count);
+        ImGui::Text("%zu of %zu shape(s) drawn", info.scene.shapes.size(), info.shape_count);
         const std::size_t shown = std::min(info.warnings.size(), kMaxWarnings);
         for (std::size_t i = 0; i < shown; ++i) {
             ImGui::TextUnformatted(("warning: " + info.warnings[i]).c_str());
@@ -86,30 +88,40 @@ ViewerResult run_viewer(const ViewerInfo& info) {
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 330");
 
-    glEnable(GL_DEPTH_TEST);
+    ViewerResult result;
+    {
+        // The renderer must be destroyed while the OpenGL context still exists.
+        Renderer renderer;
+        if (!renderer.ok()) {
+            result = ViewerResult{false, "cannot set up drawing: " + renderer.error()};
+        } else {
+            renderer.set_scene(info.scene);
 
-    while (glfwWindowShouldClose(window) == GLFW_FALSE) {
-        glfwPollEvents();
-        if (!ImGui::GetIO().WantCaptureKeyboard &&
-            glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
-            glfwSetWindowShouldClose(window, GLFW_TRUE);
+            while (glfwWindowShouldClose(window) == GLFW_FALSE) {
+                glfwPollEvents();
+                if (!ImGui::GetIO().WantCaptureKeyboard &&
+                    glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
+                    glfwSetWindowShouldClose(window, GLFW_TRUE);
+                }
+
+                ImGui_ImplOpenGL3_NewFrame();
+                ImGui_ImplGlfw_NewFrame();
+                ImGui::NewFrame();
+                draw_overlay(info);
+                ImGui::Render();
+
+                int width = 0;
+                int height = 0;
+                glfwGetFramebufferSize(window, &width, &height);
+                glViewport(0, 0, width, height);
+                glClearColor(0.12f, 0.13f, 0.15f, 1.0f);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+                renderer.draw(width, height);
+                ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+                glfwSwapBuffers(window);
+            }
         }
-
-        ImGui_ImplOpenGL3_NewFrame();
-        ImGui_ImplGlfw_NewFrame();
-        ImGui::NewFrame();
-        draw_overlay(info);
-        ImGui::Render();
-
-        int width = 0;
-        int height = 0;
-        glfwGetFramebufferSize(window, &width, &height);
-        glViewport(0, 0, width, height);
-        glClearColor(0.12f, 0.13f, 0.15f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-        glfwSwapBuffers(window);
     }
 
     ImGui_ImplOpenGL3_Shutdown();
@@ -117,7 +129,7 @@ ViewerResult run_viewer(const ViewerInfo& info) {
     ImGui::DestroyContext();
     glfwDestroyWindow(window);
     glfwTerminate();
-    return ViewerResult{};
+    return result;
 }
 
 }  // namespace ultrasimple::ui
