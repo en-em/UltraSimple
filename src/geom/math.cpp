@@ -51,6 +51,40 @@ Mat4 Mat4::rotation_z(double degrees) {
     return result;
 }
 
+Mat4 Mat4::look_at(const Vec3& eye, const Vec3& target, const Vec3& up) {
+    const Vec3 forward = normalized(target - eye);
+    const Vec3 side = normalized(cross(forward, up));
+    const Vec3 true_up = cross(side, forward);
+
+    Mat4 result;
+    result.set(0, 0, side.x);
+    result.set(0, 1, side.y);
+    result.set(0, 2, side.z);
+    result.set(1, 0, true_up.x);
+    result.set(1, 1, true_up.y);
+    result.set(1, 2, true_up.z);
+    result.set(2, 0, -forward.x);
+    result.set(2, 1, -forward.y);
+    result.set(2, 2, -forward.z);
+    result.set(0, 3, -dot(side, eye));
+    result.set(1, 3, -dot(true_up, eye));
+    result.set(2, 3, dot(forward, eye));
+    return result;
+}
+
+Mat4 Mat4::perspective(double fov_y_degrees, double aspect, double near_plane, double far_plane) {
+    const double focal = 1.0 / std::tan(radians(fov_y_degrees) / 2.0);
+
+    Mat4 result;
+    result.set(0, 0, focal / aspect);
+    result.set(1, 1, focal);
+    result.set(2, 2, (far_plane + near_plane) / (near_plane - far_plane));
+    result.set(2, 3, 2.0 * far_plane * near_plane / (near_plane - far_plane));
+    result.set(3, 2, -1.0);
+    result.set(3, 3, 0.0);
+    return result;
+}
+
 Mat4 Mat4::operator*(const Mat4& other) const noexcept {
     Mat4 result;
     for (int row = 0; row < 4; ++row) {
