@@ -18,36 +18,37 @@ jobs:
         include:
           - os: ubuntu-latest
             triplet: x64-linux
+            generator: Ninja
             ui: 'OFF'
           - os: ubuntu-latest
             triplet: x64-linux
+            generator: Ninja
             ui: 'ON'
           # The x64-windows triplet builds libraries with MSVC, so these jobs
-          # must compile with MSVC too; a mixed toolchain fails to link.
+          # must compile with MSVC too; a mixed toolchain fails to link. The
+          # Visual Studio generator picks MSVC itself and needs no Ninja.
           - os: windows-latest
             triplet: x64-windows
+            generator: Visual Studio 17 2022
+            platform: '-A x64'
             ui: 'OFF'
-            compilers: '-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl'
           - os: windows-latest
             triplet: x64-windows
+            generator: Visual Studio 17 2022
+            platform: '-A x64'
             ui: 'ON'
-            compilers: '-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl'
           - os: macos-latest
             triplet: arm64-osx
+            generator: Ninja
             ui: 'OFF'
           - os: macos-latest
             triplet: arm64-osx
+            generator: Ninja
             ui: 'ON'
     runs-on: ${{ matrix.os }}
 
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up the MSVC environment
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -93,8 +94,7 @@ jobs:
       - name: Configure
         run: >
           cmake -B build -S .
-          -G "Ninja"
-          ${{ matrix.compilers }}
+          -G "${{ matrix.generator }}" ${{ matrix.platform }}
           -DCMAKE_TOOLCHAIN_FILE=${{ env.VCPKG_ROOT }}/scripts/buildsystems/vcpkg.cmake
           -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
           -DCMAKE_BUILD_TYPE=Release
