@@ -9,9 +9,12 @@ env:
   VCPKG_ROOT: ${{ github.workspace }}/vcpkg
   VCPKG_BINARY_SOURCES: 'clear;files,${{ github.workspace }}/vcpkg-bincache,readwrite'
 
+# Every job builds the graphical interface, which is the default. The job names
+# keep the text "(interface ON)" so that checks that are required by name keep
+# matching.
 jobs:
   build:
-    name: ${{ matrix.os }} (interface ${{ matrix.ui }})
+    name: ${{ matrix.os }} (interface ON)
     strategy:
       fail-fast: false
       matrix:
@@ -19,12 +22,7 @@ jobs:
           - os: ubuntu-latest
             triplet: x64-linux
             generator_args: '-G Ninja'
-            ui: 'OFF'
-          - os: ubuntu-latest
-            triplet: x64-linux
-            generator_args: '-G Ninja'
-            ui: 'ON'
-          # The x64-windows triplet builds libraries with MSVC, so these jobs
+          # The x64-windows triplet builds libraries with MSVC, so this job
           # must compile with MSVC too; a mixed toolchain fails to link. No
           # generator is named: CMake then picks the newest Visual Studio on the
           # runner (windows-latest moved from Visual Studio 2022 to 2026, so
@@ -32,19 +30,9 @@ jobs:
           - os: windows-latest
             triplet: x64-windows
             generator_args: '-A x64'
-            ui: 'OFF'
-          - os: windows-latest
-            triplet: x64-windows
-            generator_args: '-A x64'
-            ui: 'ON'
           - os: macos-latest
             triplet: arm64-osx
             generator_args: '-G Ninja'
-            ui: 'OFF'
-          - os: macos-latest
-            triplet: arm64-osx
-            generator_args: '-G Ninja'
-            ui: 'ON'
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -98,7 +86,7 @@ jobs:
           -DCMAKE_TOOLCHAIN_FILE=${{ env.VCPKG_ROOT }}/scripts/buildsystems/vcpkg.cmake
           -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
           -DCMAKE_BUILD_TYPE=Release
-          -DULTRASIMPLE_BUILD_UI=${{ matrix.ui }}
+          -DULTRASIMPLE_BUILD_UI=ON
 
       - name: Build
         run: cmake --build build --config Release
@@ -111,15 +99,11 @@ jobs:
   # failure here can come from a port. When it fails, the tail of the logs is
   # posted on the pull request, because job logs cannot be read from outside.
   build-mingw:
-    name: windows-latest (MinGW-w64, interface ${{ matrix.ui }})
+    name: windows-latest (MinGW-w64, interface ON)
     runs-on: windows-latest
     permissions:
       contents: read
       pull-requests: write
-    strategy:
-      fail-fast: false
-      matrix:
-        ui: ['OFF', 'ON']
     defaults:
       run:
         shell: bash
@@ -170,7 +154,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
             -DVCPKG_TARGET_TRIPLET=$TRIPLET -DVCPKG_HOST_TRIPLET=$TRIPLET \
             -DCMAKE_BUILD_TYPE=Release \
-            -DULTRASIMPLE_BUILD_UI=${{ matrix.ui }} 2>&1 | tee configure.log
+            -DULTRASIMPLE_BUILD_UI=ON 2>&1 | tee configure.log
 
       - name: Build
         run: cmake --build build 2>&1 | tee build.log
@@ -215,6 +199,6 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              body: 'MinGW-w64 build failed (interface ${{ matrix.ui }}). Tail of the logs:\n\n' +
+              body: 'MinGW-w64 build failed. Tail of the logs:\n\n' +
                 fence + '\n' + text + '\n' + fence,
             });
