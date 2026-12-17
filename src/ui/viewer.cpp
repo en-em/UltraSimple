@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <optional>
 #include <string>
 
@@ -230,6 +231,14 @@ bool is_blank(const std::string& text) {
     return text.find_first_not_of(" \t\r\n") == std::string::npos;
 }
 
+void append_to(std::array<char, kInputSize>& buffer, char character) {
+    const std::size_t length = std::strlen(buffer.data());
+    if (length + 1 < buffer.size()) {
+        buffer[length] = character;
+        buffer[length + 1] = '\0';
+    }
+}
+
 }  // namespace
 
 ViewerResult run_viewer(const ViewerInfo& info) {
@@ -319,22 +328,35 @@ ViewerResult run_viewer(const ViewerInfo& info) {
                 ImGui::NewFrame();
                 ImGuiIO& io = ImGui::GetIO();
 
-                // A letter or digit typed while nothing has the keyboard opens the
-                // field and becomes its first character.
-                if (!console.field_open()) {
+                // A letter or digit typed while no text field has the keyboard
+                // opens the command field, or, if it is open but lost the keyboard
+                // (after a click elsewhere), gives it back. The character and the
+                // ones typed with it are added at the end of what is in the field.
+                // `field_open` is passed as false on purpose: an open field that
+                // has lost the keyboard takes typing back.
+                if (!console.field_open() || !io.WantTextInput) {
                     const bool modifier = io.KeyCtrl || io.KeyAlt || io.KeySuper;
+                    bool taken = false;
                     for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
                         const unsigned int character =
                             static_cast<unsigned int>(io.InputQueueCharacters[i]);
-                        if (opens_field(character, false, io.WantCaptureKeyboard, modifier)) {
-                            console.open_field();
-                            buffer.fill('\0');
-                            buffer[0] = static_cast<char>(character);
-                            focus_field = true;
-                            cursor_to_end = true;
-                            io.InputQueueCharacters.resize(0);
-                            break;
+                        if (!taken) {
+                            if (opens_field(character, false, io.WantTextInput, modifier)) {
+                                taken = true;
+                                if (!console.field_open()) {
+                                    console.open_field();
+                                    buffer.fill('\0');
+                                }
+                                append_to(buffer, static_cast<char>(character));
+                            }
+                        } else if (character >= 32 && character < 127) {
+                            append_to(buffer, static_cast<char>(character));
                         }
+                    }
+                    if (taken) {
+                        focus_field = true;
+                        cursor_to_end = true;
+                        io.InputQueueCharacters.resize(0);
                     }
                 }
 
