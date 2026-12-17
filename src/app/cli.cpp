@@ -161,7 +161,8 @@ int command_view(const std::string& path, std::ostream& out, std::ostream& err) 
     }
 
 #ifdef ULTRASIMPLE_WITH_UI
-    geom::SceneResult built = geom::build_scene(document, evaluator);
+    geom::SceneResult built =
+        geom::build_scene(document, evaluator, std::filesystem::absolute(path));
 
     ui::ViewerInfo info;
     info.file = std::filesystem::path(path).filename().string();

@@ -34,6 +34,15 @@ add_library(ultrasimple_core
 )
 target_link_libraries(ultrasimple_core PUBLIC ultrasimple_expr)
 
+add_library(ultrasimple_io
+    src/io/file_data.cpp
+    src/io/file_util.cpp
+    src/io/json_format.cpp
+    src/io/snapshot.cpp
+)
+target_link_libraries(ultrasimple_io PUBLIC ultrasimple_core nlohmann_json::nlohmann_json)
+
+# Geometry. It loads the files of submodel instances, so it needs ultrasimple_io.
 add_library(ultrasimple_geom
     src/geom/guides.cpp
     src/geom/math.cpp
@@ -43,15 +52,7 @@ add_library(ultrasimple_geom
     src/geom/transform.cpp
     src/geom/view.cpp
 )
-target_link_libraries(ultrasimple_geom PUBLIC ultrasimple_core)
-
-add_library(ultrasimple_io
-    src/io/file_data.cpp
-    src/io/file_util.cpp
-    src/io/json_format.cpp
-    src/io/snapshot.cpp
-)
-target_link_libraries(ultrasimple_io PUBLIC ultrasimple_core nlohmann_json::nlohmann_json)
+target_link_libraries(ultrasimple_geom PUBLIC ultrasimple_core ultrasimple_io)
 
 add_library(ultrasimple_cmd
     src/cmd/attribute_text.cpp
@@ -116,6 +117,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/geom_mesh_tests.cpp
         tests/geom_scene_bounds_tests.cpp
         tests/geom_scene_tests.cpp
+        tests/geom_submodel_scene_tests.cpp
         tests/geom_transform_tests.cpp
         tests/geom_view_tests.cpp
         tests/identity_save_tests.cpp
