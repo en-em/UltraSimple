@@ -44,6 +44,7 @@ target_link_libraries(ultrasimple_io PUBLIC ultrasimple_core nlohmann_json::nloh
 
 # Geometry. It loads the files of submodel instances, so it needs ultrasimple_io.
 add_library(ultrasimple_geom
+    src/geom/camera.cpp
     src/geom/guides.cpp
     src/geom/math.cpp
     src/geom/mesh.cpp
@@ -113,6 +114,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/evaluator_tests.cpp
         tests/expression_text_tests.cpp
         tests/file_util_tests.cpp
+        tests/geom_camera_tests.cpp
         tests/geom_guides_tests.cpp
         tests/geom_math_tests.cpp
         tests/geom_mesh_tests.cpp

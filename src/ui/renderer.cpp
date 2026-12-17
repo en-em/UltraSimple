@@ -10,7 +10,6 @@
 #include "geom/bounds.hpp"
 #include "geom/guides.hpp"
 #include "geom/scene_bounds.hpp"
-#include "geom/view.hpp"
 
 namespace ultrasimple::ui {
 namespace {
@@ -261,14 +260,12 @@ void Renderer::set_scene(const geom::Scene& scene) {
     impl.upload_lines(impl.axes, guides.axes);
 }
 
-void Renderer::draw(int width, int height) {
-    if (!ok() || width <= 0 || height <= 0) {
+void Renderer::draw(const geom::View& view) {
+    if (!ok()) {
         return;
     }
     Impl& impl = *impl_;
 
-    const geom::View view =
-        geom::default_view(impl.bounds, static_cast<double>(width) / static_cast<double>(height));
     const std::array<float, 16> view_matrix = view.view.to_float();
     const std::array<float, 16> projection_matrix = view.projection.to_float();
     const std::array<float, 16> view_projection = (view.projection * view.view).to_float();
