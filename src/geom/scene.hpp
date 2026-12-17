@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,8 +20,12 @@ namespace ultrasimple::geom {
 // One drawable shape: its mesh in the shape's own frame, the matrix placing it
 // in the world, and its appearance.
 struct SceneShape {
-    core::Uuid id;
+    core::Uuid id;  // the id of the shape in the model that defines it
     std::string name;
+    // The names that lead to the shape, joined with '/': the submodel instances
+    // it sits in, then its own name, for example "leg2/foot". For a shape of
+    // the top-level model this is just its name.
+    std::string path;
     core::PrimitiveType type = core::PrimitiveType::Box;
     Mesh mesh;
     Mat4 world;
@@ -29,6 +35,10 @@ struct SceneShape {
 
 struct Scene {
     std::vector<SceneShape> shapes;
+    // How many shapes the models that were read contain, drawn or not, the
+    // shapes of submodels included. A submodel that cannot be read adds nothing
+    // here. At least `shapes.size()`.
+    std::size_t shape_total = 0;
 };
 
 struct SceneResult {
@@ -42,8 +52,20 @@ struct SceneResult {
 // Builds the scene of a model that has already been evaluated by `evaluator`;
 // nothing is evaluated here. A shape that cannot be drawn (no mesh for its
 // primitive yet, a negative dimension, missing evaluated values) is left out
-// and named in a warning. Submodel instances are not included yet.
+// and named in a warning. Submodel instances are not included.
 [[nodiscard]] SceneResult build_scene(const core::Document& document,
                                       const core::ModelEvaluator& evaluator);
+
+// The same, and the shapes of the submodel instances are added too.
+// `container_file` is the file the model was loaded from; relative submodel
+// paths are resolved against its folder (D50). Each child file is loaded and
+// evaluated on its own, and nested submodels are followed. A child that cannot
+// be read, is not a valid model, does not evaluate, or would include a file
+// that is already being included contributes nothing and is named in a warning
+// (D51). Overrides and hides are not applied yet: each child is shown as its
+// own file defines it.
+[[nodiscard]] SceneResult build_scene(const core::Document& document,
+                                      const core::ModelEvaluator& evaluator,
+                                      const std::filesystem::path& container_file);
 
 }  // namespace ultrasimple::geom
