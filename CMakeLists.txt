@@ -34,17 +34,6 @@ add_library(ultrasimple_core
 )
 target_link_libraries(ultrasimple_core PUBLIC ultrasimple_expr)
 
-add_library(ultrasimple_geom
-    src/geom/guides.cpp
-    src/geom/math.cpp
-    src/geom/mesh.cpp
-    src/geom/scene.cpp
-    src/geom/scene_bounds.cpp
-    src/geom/transform.cpp
-    src/geom/view.cpp
-)
-target_link_libraries(ultrasimple_geom PUBLIC ultrasimple_core)
-
 add_library(ultrasimple_io
     src/io/file_data.cpp
     src/io/file_util.cpp
