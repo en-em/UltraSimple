@@ -23,7 +23,7 @@
 #include "io/file_data.hpp"
 
 #ifdef ULTRASIMPLE_WITH_UI
-#include "geom/scene.hpp"
+#include "app/session_editor.hpp"
 #include "ui/viewer.hpp"
 #endif
 
@@ -36,14 +36,14 @@ void print_usage(std::ostream& out) {
            "Commands:\n"
            "  new <file.usm>               Create an empty model (refuses to overwrite a file)\n"
            "  check <file.usm>             Load a model, evaluate it and print a summary\n"
-           "  view <file.usm>              Show a model in a window (needs a build with the interface)\n"
+           "  view <file.usm>              Show and edit a model in a window (type commands in it)\n"
            "  edit <file.usm>              Edit a model interactively (type 'help' inside)\n"
            "  run <file.usm> <script>      Apply a script of edit commands; stops at the first error\n"
            "  version                      Print the version\n"
            "  help                         Print this message\n"
            "\n"
-           "--config <file> names the settings file used by 'edit' and 'run'; without it the\n"
-           "per-user config file is used if it exists.\n"
+           "--config <file> names the settings file used by 'edit', 'run' and 'view'; without it\n"
+           "the per-user config file is used if it exists.\n"
            "\n"
            "Exit status: 0 ok, 1 usage or file error, 2 invalid model file,\n"
            "3 model does not evaluate, 4 a script command failed.\n";
@@ -143,46 +143,6 @@ int command_check(const std::string& path, std::ostream& out, std::ostream& err)
     return kExitOk;
 }
 
-// Loads and evaluates like 'check', then opens the window. A build without the
-// interface reports that after the model has been checked.
-int command_view(const std::string& path, std::ostream& out, std::ostream& err) {
-    int status = kExitOk;
-    std::optional<io::LoadResult> loaded = load_model(path, out, err, status);
-    if (!loaded.has_value()) {
-        return status;
-    }
-    core::Document& document = loaded->document;
-
-    core::ModelEvaluator evaluator(document);
-    const core::EvaluationReport report = evaluator.evaluate();
-    if (!report.ok()) {
-        report_problems(report, err);
-        return kExitEvaluation;
-    }
-
-#ifdef ULTRASIMPLE_WITH_UI
-    geom::SceneResult built =
-        geom::build_scene(document, evaluator, std::filesystem::absolute(path));
-
-    ui::ViewerInfo info;
-    info.file = std::filesystem::path(path).filename().string();
-    info.title = "UltraSimple - " + info.file;
-    info.scene = std::move(built.scene);
-    info.warnings = loaded->warnings;
-    info.warnings.insert(info.warnings.end(), built.warnings.begin(), built.warnings.end());
-
-    const ui::ViewerResult result = ui::run_viewer(info);
-    if (!result.ok) {
-        err << "error: " << result.error << '\n';
-        return kExitUsage;
-    }
-    return kExitOk;
-#else
-    err << "error: this build has no graphical interface; rebuild with -DULTRASIMPLE_BUILD_UI=ON\n";
-    return kExitUsage;
-#endif
-}
-
 // Removes "--config <path>" from `args`. Returns false after reporting if the
 // path is missing.
 bool extract_config_option(std::vector<std::string>& args, std::optional<std::string>& path,
@@ -229,6 +189,56 @@ std::optional<cmd::Config> load_settings(const std::optional<std::string>& expli
         err << "warning: config: " << warning << '\n';
     }
     return config;
+}
+
+// Loads and evaluates like 'check', then opens the window on an editing session
+// of the same file. A build without the interface reports that after the model
+// has been checked.
+int command_view(const std::string& path, [[maybe_unused]] const std::optional<std::string>& config_path,
+                 std::ostream& out, std::ostream& err) {
+    int status = kExitOk;
+    std::optional<io::LoadResult> loaded = load_model(path, out, err, status);
+    if (!loaded.has_value()) {
+        return status;
+    }
+    core::Document& document = loaded->document;
+
+    core::ModelEvaluator evaluator(document);
+    const core::EvaluationReport report = evaluator.evaluate();
+    if (!report.ok()) {
+        report_problems(report, err);
+        return kExitEvaluation;
+    }
+
+#ifdef ULTRASIMPLE_WITH_UI
+    const std::optional<cmd::Config> config = load_settings(config_path, err);
+    if (!config.has_value()) {
+        return kExitUsage;
+    }
+    std::optional<cmd::Session> session;
+    try {
+        session.emplace(cmd::Session::open(path, config->name_prefixes));
+    } catch (const cmd::SessionError& error) {
+        err << "error: " << error.what() << '\n';
+        return kExitInvalidFile;
+    }
+    SessionEditor editor(std::move(*session));
+
+    ui::ViewerInfo info;
+    info.file = std::filesystem::path(path).filename().string();
+    info.title = "UltraSimple - " + info.file;
+    info.editor = &editor;
+
+    const ui::ViewerResult result = ui::run_viewer(info);
+    if (!result.ok) {
+        err << "error: " << result.error << '\n';
+        return kExitUsage;
+    }
+    return kExitOk;
+#else
+    err << "error: this build has no graphical interface; rebuild with -DULTRASIMPLE_BUILD_UI=ON\n";
+    return kExitUsage;
+#endif
 }
 
 // Opens an existing model for editing; sets `status` and returns nothing on failure.
@@ -323,8 +333,10 @@ int run_cli(const std::vector<std::string>& original_args, std::istream& in, std
         if (command == "new") {
             return command_new(args[1], out, err);
         }
-        return command == "check" ? command_check(args[1], out, err)
-                                  : command_view(args[1], out, err);
+        if (command == "check") {
+            return command_check(args[1], out, err);
+        }
+        return command_view(args[1], config_path, out, err);
     }
     if (command == "edit" || command == "run") {
         const bool editing = command == "edit";
