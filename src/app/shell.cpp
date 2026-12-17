@@ -1,24 +1,31 @@
 #include "app/shell.hpp"
 
-#include <cctype>
 #include <istream>
 #include <ostream>
-#include <variant>
 
 #include "app/cli.hpp"
-#include "cmd/command_parser.hpp"
+#include "app/edit_shell.hpp"
 
 namespace ultrasimple::app {
 namespace {
 
-bool is_yes(const std::string& answer) {
-    std::string lower;
-    for (const char c : answer) {
-        if (std::isspace(static_cast<unsigned char>(c)) == 0) {
-            lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+// Prints what the shell returned the way the terminal always has: messages on
+// `out`, errors on `err` with a prefix, and a question without a final newline
+// so that the answer is typed after it.
+void print(const EditShell::Result& result, std::ostream& out, std::ostream& err) {
+    for (const EditShell::Line& line : result.lines) {
+        switch (line.kind) {
+            case EditShell::Kind::Output:
+                out << line.text << '\n';
+                break;
+            case EditShell::Kind::Error:
+                err << "error: " << line.text << '\n';
+                break;
+            case EditShell::Kind::Question:
+                out << line.text << ' ' << std::flush;
+                break;
         }
     }
-    return lower == "y" || lower == "yes";
 }
 
 }  // namespace
@@ -51,7 +58,7 @@ int run_script(cmd::Session& session, std::istream& script, const std::string& s
 }
 
 int run_edit(cmd::Session& session, std::istream& in, std::ostream& out, std::ostream& err) {
-    bool quit_warned = false;
+    EditShell shell(session);
     std::string line;
     for (;;) {
         out << "> " << std::flush;
@@ -63,49 +70,19 @@ int run_edit(cmd::Session& session, std::istream& in, std::ostream& out, std::os
             return kExitOk;
         }
 
-        const cmd::ParseOutcome parsed = cmd::parse_line(line);
-        if (!parsed.ok()) {
-            err << "error: " << parsed.error << '\n';
-            continue;
-        }
-        if (!parsed.command.has_value()) {
-            continue;
-        }
-
-        const bool is_quit = std::holds_alternative<cmd::QuitCommand>(*parsed.command);
-        if (is_quit && session.dirty() && !quit_warned) {
-            out << "You have unsaved changes. Type 'save' to keep them, or 'quit' again to "
-                   "leave without saving.\n";
-            quit_warned = true;
-            continue;
-        }
-        if (!is_quit) {
-            quit_warned = false;
-        }
-
-        cmd::Outcome outcome = session.execute(*parsed.command);
-        if (outcome.confirmation_needed) {
-            out << outcome.message << "\nDelete them too? [y/N] " << std::flush;
-            std::string answer;
-            if (std::getline(in, answer) && is_yes(answer)) {
-                cmd::Command forced = *parsed.command;
-                if (cmd::DeleteCommand* deletion = std::get_if<cmd::DeleteCommand>(&forced)) {
-                    deletion->force = true;
-                }
-                outcome = session.execute(forced);
-            } else {
-                out << "Nothing was deleted.\n";
-                continue;
-            }
-        }
-
-        if (!outcome.ok) {
-            err << "error: " << outcome.message << '\n';
-        } else if (!outcome.message.empty()) {
-            out << outcome.message << '\n';
-        }
-        if (outcome.quit) {
+        EditShell::Result result = shell.submit(line);
+        print(result, out, err);
+        if (result.quit) {
             return kExitOk;
+        }
+
+        if (result.awaiting_answer) {
+            std::string answer;
+            result = std::getline(in, answer) ? shell.submit(answer) : shell.decline();
+            print(result, out, err);
+            if (result.quit) {
+                return kExitOk;
+            }
         }
     }
 }

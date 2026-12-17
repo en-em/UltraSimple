@@ -55,6 +55,13 @@ add_library(ultrasimple_geom
 )
 target_link_libraries(ultrasimple_geom PUBLIC ultrasimple_core ultrasimple_io)
 
+# What the window decides without OpenGL (command field, output, history), so it
+# can be tested.
+add_library(ultrasimple_console
+    src/ui/console.cpp
+)
+target_include_directories(ultrasimple_console PUBLIC src)
+
 add_library(ultrasimple_cmd
     src/cmd/attribute_text.cpp
     src/cmd/command_parser.cpp
@@ -75,6 +82,7 @@ target_link_libraries(ultrasimple_session PUBLIC ultrasimple_cmd ultrasimple_io 
 
 add_library(ultrasimple_app
     src/app/cli.cpp
+    src/app/edit_shell.cpp
     src/app/shell.cpp
 )
 target_link_libraries(ultrasimple_app PUBLIC ultrasimple_io ultrasimple_session)
@@ -91,8 +99,9 @@ if(ULTRASIMPLE_BUILD_UI)
         src/ui/viewer.cpp
     )
     target_include_directories(ultrasimple_ui PUBLIC src)
-    target_link_libraries(ultrasimple_ui PUBLIC ultrasimple_geom glfw glad::glad imgui::imgui)
+    target_link_libraries(ultrasimple_ui PUBLIC ultrasimple_geom ultrasimple_console glfw glad::glad imgui::imgui)
     target_link_libraries(ultrasimple_app PUBLIC ultrasimple_ui)
+    target_sources(ultrasimple_app PRIVATE src/app/session_editor.cpp)
     target_compile_definitions(ultrasimple_app PRIVATE ULTRASIMPLE_WITH_UI=1)
 endif()
 
@@ -110,7 +119,9 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/cli_tests.cpp
         tests/command_parser_tests.cpp
         tests/config_tests.cpp
+        tests/console_tests.cpp
         tests/document_tests.cpp
+        tests/edit_shell_tests.cpp
         tests/evaluator_tests.cpp
         tests/expression_text_tests.cpp
         tests/file_util_tests.cpp
@@ -138,7 +149,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/unresolved_submodel_tests.cpp
         tests/uuid_reference_tests.cpp
     )
-    target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_app ultrasimple_geom)
+    target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_app ultrasimple_geom ultrasimple_console)
     target_include_directories(ultrasimple_tests PRIVATE tests)
     add_test(NAME ultrasimple_tests COMMAND ultrasimple_tests)
 endif()
