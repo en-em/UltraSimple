@@ -13,16 +13,22 @@ hidden shapes. There is no CSG: shapes may intersect but are never merged.
 Early development. Models can be created, edited with text commands (with
 undo/redo), saved, loaded and evaluated from the command line. Boxes, coordinate
 systems, free-form text attributes (on the model and on shapes) and submodels
-(other models included by reference) are supported so far. Overrides and hides
-for submodels, geometry generation and the graphical interface are not built yet.
+(other models included by reference) are supported so far. `ultrasimple view`
+opens a window that draws the boxes of a model and of its submodels. Overrides and
+hides for submodels, the other primitives and editing in the window are not built yet.
 
 ## Requirements
 
 - CMake 3.21 or newer
 - A C++20 compiler (gcc, clang, or MSVC)
 - vcpkg for dependency management
+- On Linux, the X11 and OpenGL development packages that GLFW needs, for example
+  `libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev`
 
 ## Building
+
+The window is part of the default build. Add `-DULTRASIMPLE_BUILD_UI=OFF` to build
+only the command-line tool, for example on a machine without a display or OpenGL.
 
 ### Generic (Linux, macOS, MSVC)
 
@@ -55,13 +61,15 @@ Notes for the MinGW build:
   `x64-mingw-static` (static libraries complicate linking against GLFW and Dear ImGui).
 - At runtime the MinGW runtime DLLs must be available beside the executable or on
   `PATH`: `libstdc++-6.dll`, `libgcc_s_seh-1.dll`, `libwinpthread-1.dll`.
-- CI builds Windows with MSVC, so this configuration is not exercised automatically.
+- CI builds this configuration too, with the window included.
 
 ### Tests
 
 ```sh
 ctest --test-dir build --output-on-failure
 ```
+
+The tests never open a window.
 
 ## Using the command-line tool
 
@@ -70,6 +78,7 @@ ultrasimple new table.usm        # create an empty model
 ultrasimple edit table.usm       # edit it interactively
 ultrasimple run table.usm build.txt   # apply a script of commands
 ultrasimple check table.usm      # load, evaluate and summarise
+ultrasimple view table.usm       # show it in a window
 ```
 
 An interactive session:
@@ -104,9 +113,6 @@ per-user config directory, or with `--config <file>`.
 Managed with vcpkg in manifest mode. The `builtin-baseline` field in `vcpkg.json`
 pins the port registry version; bump it deliberately, since changing it rebuilds
 the port cache.
-
-The graphical interface is optional at this stage and is disabled by default.
-Enable it with `-DULTRASIMPLE_BUILD_UI=ON` once the UI milestone begins.
 
 ## Documentation
 

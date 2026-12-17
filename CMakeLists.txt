@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(ULTRASIMPLE_BUILD_UI "Build the graphical user interface" OFF)
+option(ULTRASIMPLE_BUILD_UI "Build the graphical user interface" ON)
 option(ULTRASIMPLE_BUILD_TESTS "Build unit tests" ON)
 
 find_package(glm CONFIG REQUIRED)
@@ -78,8 +78,9 @@ add_library(ultrasimple_app
 )
 target_link_libraries(ultrasimple_app PUBLIC ultrasimple_io ultrasimple_session)
 
-# The window. Only built with ULTRASIMPLE_BUILD_UI=ON; the headless libraries and
-# tests do not depend on it, except that 'view' in ultrasimple_app calls it.
+# The window. Built unless -DULTRASIMPLE_BUILD_UI=OFF is given; the headless
+# libraries and tests do not depend on it, except that 'view' in
+# ultrasimple_app calls it.
 if(ULTRASIMPLE_BUILD_UI)
     find_package(glfw3 CONFIG REQUIRED)
     find_package(glad CONFIG REQUIRED)
