@@ -41,7 +41,8 @@ void draw_overlay(const ViewerInfo& info) {
     if (ImGui::Begin("overlay", nullptr, flags)) {
         ImGui::Text("%s", info.file.c_str());
         ImGui::Text("%.0f frames per second", static_cast<double>(ImGui::GetIO().Framerate));
-        ImGui::Text("%zu of %zu shape(s) drawn", info.scene.shapes.size(), info.shape_count);
+        ImGui::Text("%zu of %zu shape(s) drawn", info.scene.shapes.size(),
+                    std::max(info.scene.shape_total, info.scene.shapes.size()));
         const std::size_t shown = std::min(info.warnings.size(), kMaxWarnings);
         for (std::size_t i = 0; i < shown; ++i) {
             ImGui::TextUnformatted(("warning: " + info.warnings[i]).c_str());

@@ -167,7 +167,6 @@ int command_view(const std::string& path, std::ostream& out, std::ostream& err) 
     ui::ViewerInfo info;
     info.file = std::filesystem::path(path).filename().string();
     info.title = "UltraSimple - " + info.file;
-    info.shape_count = document.shape_count();
     info.scene = std::move(built.scene);
     info.warnings = loaded->warnings;
     info.warnings.insert(info.warnings.end(), built.warnings.begin(), built.warnings.end());

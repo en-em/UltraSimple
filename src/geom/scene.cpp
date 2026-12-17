@@ -50,6 +50,8 @@ int hex_value(char c) {
 void add_shapes(const core::Document& document, const core::ModelEvaluator& evaluator,
                 const Mat4& base, const std::string& prefix, SceneResult& result) {
     for (const core::Uuid& id : document.shape_ids()) {
+        ++result.scene.shape_total;
+
         const core::Shape* shape = document.shape(id);
         const std::string path = prefix + shape->name();
         const std::string label = "shape '" + path + "'";

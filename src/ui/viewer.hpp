@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -13,8 +12,7 @@ namespace ultrasimple::ui {
 struct ViewerInfo {
     std::string title;  // window title
     std::string file;   // model file name shown in the overlay
-    std::size_t shape_count = 0;  // shapes in the model, drawn or not
-    geom::Scene scene;            // what is drawn
+    geom::Scene scene;  // what is drawn, and how many shapes there were in all
     std::vector<std::string> warnings;  // load and scene warnings
 };
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -34,6 +35,10 @@ struct SceneShape {
 
 struct Scene {
     std::vector<SceneShape> shapes;
+    // How many shapes the models that were read contain, drawn or not, the
+    // shapes of submodels included. A submodel that cannot be read adds nothing
+    // here. At least `shapes.size()`.
+    std::size_t shape_total = 0;
 };
 
 struct SceneResult {
