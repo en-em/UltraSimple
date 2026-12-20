@@ -73,6 +73,7 @@ target_include_directories(ultrasimple_cmd PUBLIC src)
 add_library(ultrasimple_session
     src/cmd/appearance.cpp
     src/cmd/config.cpp
+    src/cmd/file_child_source.cpp
     src/cmd/session.cpp
     src/cmd/session_attributes.cpp
     src/cmd/session_submodels.cpp
@@ -137,7 +138,11 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/identity_save_tests.cpp
         tests/json_tests.cpp
         tests/name_generator_tests.cpp
+        tests/nested_evaluator_tests.cpp
+        tests/nested_scene_tests.cpp
+        tests/nested_session_tests.cpp
         tests/persistence_flow_tests.cpp
+        tests/reference_helper_tests.cpp
         tests/reference_integration_tests.cpp
         tests/reference_tests.cpp
         tests/restore_tests.cpp

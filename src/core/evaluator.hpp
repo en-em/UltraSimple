@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "core/child_source.hpp"
 #include "core/document.hpp"
 #include "core/uuid.hpp"
 #include "expr/error.hpp"
@@ -23,17 +24,21 @@ struct EvaluationReport {
 };
 
 // Evaluates all parameters, shape dimensions and positions, and coordinate
-// system shifts and rotations of ONE model in dependency order. The dependency
-// graph is built per call and belongs to this model only. Submodel instances
-// are not evaluated yet. D54 designs a single graph expanded over the
-// instances, because an override lets a child's values depend on its container
-// and so cycles can span models.
+// system shifts and rotations of ONE model in dependency order, as one graph.
+//
+// With a ChildSource the graph is expanded over the submodel instances that the
+// model's expressions read from (D52, D54): each such instance contributes
+// copies of the child's nodes, keyed by the chain of instance ids, so the same
+// file included twice gives independent copies, and a cycle that runs through
+// a child is found and reported with the names along the way. Without a
+// source, a reference into a submodel is an error. The values of the children
+// are used but not exposed; the accessors below are for this model only.
 //
 // Evaluation is all-or-nothing: if any problem is found, previously computed
 // values and cached parameter values are left untouched.
 class ModelEvaluator {
 public:
-    explicit ModelEvaluator(Document& document);
+    explicit ModelEvaluator(Document& document, ChildSource* children = nullptr);
 
     EvaluationReport evaluate();
 
@@ -52,6 +57,7 @@ public:
 
 private:
     Document& document_;
+    ChildSource* children_;
     std::unordered_map<std::string, double> values_;
 };
 

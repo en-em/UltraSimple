@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -12,6 +13,7 @@
 #include "cmd/command.hpp"
 #include "cmd/name_generator.hpp"
 #include "cmd/submodel_check.hpp"
+#include "core/child_source.hpp"
 #include "core/document.hpp"
 #include "core/uuid.hpp"
 #include "io/file_data.hpp"
@@ -83,6 +85,10 @@ public:
         return base_directory_;
     }
 
+    // Loads the files of the model's submodels, for evaluating expressions that
+    // read from them. Null when the session has no file.
+    [[nodiscard]] core::ChildSource* child_source() const noexcept { return children_.get(); }
+
     // The submodels whose files cannot be used right now, with the reason. The
     // files are read each time, so the answer follows changes on disk. Empty
     // when the session has no file.
@@ -125,6 +131,7 @@ private:
     core::Document document_;
     std::filesystem::path file_;
     std::filesystem::path base_directory_;
+    std::shared_ptr<core::ChildSource> children_;
     NamePrefixes prefixes_;
     std::vector<std::string> load_warnings_;
     core::Uuid current_;  // where new shapes and coordinate systems go

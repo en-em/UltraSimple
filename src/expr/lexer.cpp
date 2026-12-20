@@ -19,6 +19,19 @@ bool is_ident_char(char c) {
     return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '.';
 }
 
+// Moves `i` past the rest of an identifier. After a '.', an '@' starts another
+// identity segment, as in "@<submodel>.@<parameter>".
+void skip_identifier(std::string_view source, std::size_t& i) {
+    while (i < source.size()) {
+        const char c = source[i];
+        if (is_ident_char(c) || (c == '@' && i > 0 && source[i - 1] == '.')) {
+            ++i;
+        } else {
+            break;
+        }
+    }
+}
+
 void validate_identifier(const std::string& text, std::size_t position) {
     if (text.find("..") != std::string::npos || text.back() == '.') {
         throw Error(ErrorKind::Parse,
@@ -64,12 +77,13 @@ std::vector<Token> tokenize(std::string_view source) {
             continue;
         }
 
-        // "@<uuid>" (optionally followed by ".field") refers to an entity by
-        // identity. The '@' is required because a UUID may start with a digit.
+        // "@<uuid>" (optionally followed by ".field" or ".@<uuid>" segments)
+        // refers to an entity by identity. The '@' is required because a UUID
+        // may start with a digit.
         if (c == '@') {
             const std::size_t start = i;
             ++i;
-            while (i < source.size() && is_ident_char(source[i])) ++i;
+            skip_identifier(source, i);
             std::string text(source.substr(start, i - start));
             if (text.size() < 2) {
                 throw Error(ErrorKind::Parse,
@@ -82,7 +96,7 @@ std::vector<Token> tokenize(std::string_view source) {
 
         if (is_ident_start(c)) {
             const std::size_t start = i;
-            while (i < source.size() && is_ident_char(source[i])) ++i;
+            skip_identifier(source, i);
             std::string text(source.substr(start, i - start));
             validate_identifier(text, start);
             tokens.push_back({TokenType::Identifier, std::move(text), 0.0, start});

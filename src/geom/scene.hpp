@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/child_source.hpp"
 #include "core/document.hpp"
 #include "core/evaluator.hpp"
 #include "core/shape.hpp"
@@ -64,8 +65,13 @@ struct SceneResult {
 // that is already being included contributes nothing and is named in a warning
 // (D51). Overrides and hides are not applied yet: each child is shown as its
 // own file defines it.
+//
+// `children` is the source of the model's submodel files that `evaluator` used
+// (see ModelEvaluator). A child whose own expressions read from its submodels
+// needs it to evaluate; without it such a child is reported as not evaluating.
 [[nodiscard]] SceneResult build_scene(const core::Document& document,
                                       const core::ModelEvaluator& evaluator,
-                                      const std::filesystem::path& container_file);
+                                      const std::filesystem::path& container_file,
+                                      core::ChildSource* children = nullptr);
 
 }  // namespace ultrasimple::geom

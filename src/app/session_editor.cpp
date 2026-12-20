@@ -43,9 +43,10 @@ ui::SceneUpdate SessionEditor::build_scene() {
     try {
         // The evaluator stores its results in the document it evaluates, and the
         // session's own document must stay as the commands left it, so the scene
-        // is built from a copy made through the saved form.
+        // is built from a copy made through the saved form. The copy reads from
+        // the same submodel files as the session.
         io::LoadResult copy = io::build_document(io::snapshot(session_.document()));
-        core::ModelEvaluator evaluator(copy.document);
+        core::ModelEvaluator evaluator(copy.document, session_.child_source());
         const core::EvaluationReport report = evaluator.evaluate();
         if (!report.ok()) {
             for (const core::EvaluationProblem& problem : report.problems) {
@@ -58,7 +59,8 @@ ui::SceneUpdate SessionEditor::build_scene() {
         if (!session_.file().empty()) {
             file = std::filesystem::absolute(session_.file());
         }
-        geom::SceneResult built = geom::build_scene(copy.document, evaluator, file);
+        geom::SceneResult built =
+            geom::build_scene(copy.document, evaluator, file, session_.child_source());
         update.scene = std::move(built.scene);
         update.warnings.insert(update.warnings.end(), built.warnings.begin(),
                                built.warnings.end());

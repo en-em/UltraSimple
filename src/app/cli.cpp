@@ -12,6 +12,7 @@
 
 #include "app/shell.hpp"
 #include "cmd/config.hpp"
+#include "cmd/file_child_source.hpp"
 #include "cmd/session.hpp"
 #include "core/document.hpp"
 #include "core/evaluator.hpp"
@@ -113,7 +114,9 @@ int command_check(const std::string& path, std::ostream& out, std::ostream& err)
     }
     core::Document& document = loaded->document;
 
-    core::ModelEvaluator evaluator(document);
+    // Expressions may read from submodels; their files start from this file's folder.
+    cmd::FileChildSource children(std::filesystem::absolute(path));
+    core::ModelEvaluator evaluator(document, &children);
     const core::EvaluationReport report = evaluator.evaluate();
     if (!report.ok()) {
         report_problems(report, err);
@@ -127,7 +130,7 @@ int command_check(const std::string& path, std::ostream& out, std::ostream& err)
     for (const core::Uuid& id : document.parameter_ids()) {
         const core::Parameter* parameter = document.parameter(id);
         out << "  " << parameter->name() << " = "
-            << core::to_display_form(document, parameter->source()).text << "  ->  "
+            << core::to_display_form(document, parameter->source(), &children).text << "  ->  "
             << format_number(evaluator.parameter_value(id).value()) << '\n';
     }
 
@@ -203,7 +206,8 @@ int command_view(const std::string& path, [[maybe_unused]] const std::optional<s
     }
     core::Document& document = loaded->document;
 
-    core::ModelEvaluator evaluator(document);
+    cmd::FileChildSource children(std::filesystem::absolute(path));
+    core::ModelEvaluator evaluator(document, &children);
     const core::EvaluationReport report = evaluator.evaluate();
     if (!report.ok()) {
         report_problems(report, err);
