@@ -222,7 +222,7 @@ TEST(an_expression_into_a_missing_submodel_file_is_refused_by_name) {
 }
 
 TEST(a_model_without_a_file_cannot_read_from_a_submodel) {
-    Session session(core::Document(), std::filesystem::path());
+    Session session(core::Document{}, std::filesystem::path{});
     const Outcome outcome = bad(session, "param x = leg.h");
     CHECK(!contains(outcome.message, "@"));
 }
