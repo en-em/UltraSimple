@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iomanip>
+#include <memory>
 #include <sstream>
 #include <system_error>
 #include <variant>
@@ -9,6 +10,7 @@
 #include "cmd/appearance.hpp"
 #include "cmd/attribute_text.hpp"
 #include "cmd/command_parser.hpp"
+#include "cmd/file_child_source.hpp"
 #include "core/evaluator.hpp"
 #include "core/expression_text.hpp"
 #include "io/file_util.hpp"
@@ -61,29 +63,43 @@ std::filesystem::path directory_of(const std::filesystem::path& file) {
     return (error ? made_absolute : full).parent_path();
 }
 
+// The source of the files of the model's submodels; none if the model has no
+// file, since relative paths then have no folder to start from.
+std::shared_ptr<core::ChildSource> make_children(const std::filesystem::path& folder,
+                                                 const std::filesystem::path& file) {
+    if (folder.empty()) {
+        return nullptr;
+    }
+    return std::make_shared<FileChildSource>(folder / file.filename());
+}
+
 // Expression text as typed -> identity form for storage. Throws EditError for
-// a name that is unknown or ambiguous.
-std::string stored(const core::Document& document, const std::string& text) {
-    const core::RewriteResult rewritten = core::to_identity_form(document, text);
+// a name that is unknown or ambiguous, or a submodel that cannot be used.
+std::string stored(const core::Document& document, core::ChildSource* children,
+                   const std::string& text) {
+    const core::RewriteResult rewritten = core::to_identity_form(document, text, children);
     if (!rewritten.complete()) {
         throw EditError(joined(rewritten.unresolved, "; "));
     }
     return rewritten.text;
 }
 
-std::vector<std::string> stored(const core::Document& document, const Vec3& values) {
-    return {stored(document, values[0]), stored(document, values[1]),
-            stored(document, values[2])};
+std::vector<std::string> stored(const core::Document& document, core::ChildSource* children,
+                                const Vec3& values) {
+    return {stored(document, children, values[0]), stored(document, children, values[1]),
+            stored(document, children, values[2])};
 }
 
-std::string shown(const core::Document& document, const std::string& text) {
-    return core::to_display_form(document, text).text;
+std::string shown(const core::Document& document, core::ChildSource* children,
+                  const std::string& text) {
+    return core::to_display_form(document, text, children).text;
 }
 
-std::string shown_vector(const core::Document& document, const std::vector<std::string>& values) {
+std::string shown_vector(const core::Document& document, core::ChildSource* children,
+                         const std::vector<std::string>& values) {
     std::vector<std::string> parts;
     for (const std::string& value : values) {
-        parts.push_back(shown(document, value));
+        parts.push_back(shown(document, children, value));
     }
     return "(" + joined(parts, ", ") + ")";
 }
@@ -177,7 +193,8 @@ const char* const kHelpText =
     "  move shape to cs\n"
     "  use cs                         (where new shapes and systems go)\n"
     "  list | undo | redo | save | quit | help\n"
-    "Fields: box: width height depth size position color opacity; cs: shift rotate.";
+    "Fields: box: width height depth size position color opacity; cs: shift rotate.\n"
+    "Expressions can read from a submodel: leg.height, or leg.foot.width.";
 
 }  // namespace
 
@@ -202,6 +219,7 @@ Session::Session(core::Document document, std::filesystem::path file, NamePrefix
     : document_(std::move(document)),
       file_(std::move(file)),
       base_directory_(directory_of(file_)),
+      children_(make_children(base_directory_, file_)),
       prefixes_(std::move(prefixes)),
       load_warnings_(std::move(load_warnings)),
       saved_(io::snapshot(document_)) {
@@ -276,7 +294,7 @@ Outcome Session::edit(const std::function<std::string()>& apply) {
     try {
         std::string message = apply();
         reject_new_references_to_unresolved(before);
-        core::ModelEvaluator evaluator(document_);
+        core::ModelEvaluator evaluator(document_, children_.get());
         const core::EvaluationReport report = evaluator.evaluate();
         if (!report.ok()) {
             throw EditError("the model would no longer evaluate: " +
@@ -294,7 +312,7 @@ Outcome Session::edit(const std::function<std::string()>& apply) {
 
 Outcome Session::run(const ParamCommand& command) {
     return edit([&]() {
-        const std::string expression = stored(document_, command.expression);
+        const std::string expression = stored(document_, children_.get(), command.expression);
         const std::string name = new_name(command.name, NameKind::Parameter);
         document_.add_parameter(name, expression);
         return "Created parameter " + name;
@@ -306,9 +324,10 @@ Outcome Session::run(const BoxCommand& command) {
         const core::Uuid system =
             command.in.has_value() ? find_coordinate_system(*command.in) : require_current();
         const std::vector<std::string> size =
-            command.size.has_value() ? stored(document_, *command.size) : kOnes;
+            command.size.has_value() ? stored(document_, children_.get(), *command.size) : kOnes;
         const std::vector<std::string> position =
-            command.position.has_value() ? stored(document_, *command.position) : kZeros;
+            command.position.has_value() ? stored(document_, children_.get(), *command.position)
+                                         : kZeros;
         const std::string name = new_name(command.name, NameKind::Box);
 
         const core::Uuid id = document_.add_shape(name, core::PrimitiveType::Box, system);
@@ -332,9 +351,12 @@ Outcome Session::run(const CoordinateSystemCommand& command) {
                                       : require_current();
         const bool plain = command.identity;
         const std::vector<std::string> shift =
-            (!plain && command.shift.has_value()) ? stored(document_, *command.shift) : kZeros;
+            (!plain && command.shift.has_value()) ? stored(document_, children_.get(), *command.shift)
+                                                  : kZeros;
         const std::vector<std::string> rotate =
-            (!plain && command.rotate.has_value()) ? stored(document_, *command.rotate) : kZeros;
+            (!plain && command.rotate.has_value())
+                ? stored(document_, children_.get(), *command.rotate)
+                : kZeros;
         const std::string name = new_name(command.name, NameKind::CoordinateSystem);
 
         const core::Uuid id = document_.add_coordinate_system(name, parent);
@@ -362,7 +384,7 @@ Outcome Session::run(const SetCommand& command) {
             if (scalar == nullptr) {
                 throw EditError("a parameter takes a single expression, not three values");
             }
-            parameter->set_source(stored(document_, *scalar));
+            parameter->set_source(stored(document_, children_.get(), *scalar));
             return "Set " + command.target;
         }
 
@@ -391,15 +413,15 @@ Outcome Session::run(const SetCommand& command) {
                     if (dimensions.size() != 3) {
                         throw EditError("'" + base + "' does not have three dimensions");
                     }
-                    dimensions[i] = stored(document_, need_scalar());
+                    dimensions[i] = stored(document_, children_.get(), need_scalar());
                     shape->set_dimensions(std::move(dimensions));
                     return "Set " + command.target;
                 }
             }
             if (field == "size") {
-                shape->set_dimensions(stored(document_, need_vector()));
+                shape->set_dimensions(stored(document_, children_.get(), need_vector()));
             } else if (field == "position") {
-                shape->set_position(stored(document_, need_vector()));
+                shape->set_position(stored(document_, children_.get(), need_vector()));
             } else if (field == "color") {
                 const std::optional<std::string> color = normalize_color(need_scalar());
                 if (!color.has_value()) {
@@ -421,9 +443,9 @@ Outcome Session::run(const SetCommand& command) {
 
         if (core::CoordinateSystem* system = document_.coordinate_system(id)) {
             if (field == "shift") {
-                system->set_shift(stored(document_, need_vector()));
+                system->set_shift(stored(document_, children_.get(), need_vector()));
             } else if (field == "rotate") {
-                system->set_rotate(stored(document_, need_vector()));
+                system->set_rotate(stored(document_, children_.get(), need_vector()));
             } else {
                 throw EditError("a coordinate system has no field '" + field +
                                 "' (shift, rotate)");
@@ -509,7 +531,8 @@ Outcome Session::run(const UseCommand& command) {
 }
 
 Outcome Session::run(const ListCommand&) {
-    core::ModelEvaluator evaluator(document_);
+    core::ChildSource* children = children_.get();
+    core::ModelEvaluator evaluator(document_, children);
     const bool evaluated = evaluator.evaluate().ok();
     std::ostringstream out;
 
@@ -520,8 +543,8 @@ Outcome Session::run(const ListCommand&) {
         if (system->parent().has_value()) {
             const core::NamedEntity* parent = document_.entity(*system->parent());
             out << " (in " << (parent != nullptr ? parent->name() : std::string("?")) << ")"
-                << " shift=" << shown_vector(document_, system->shift())
-                << " rotate=" << shown_vector(document_, system->rotate());
+                << " shift=" << shown_vector(document_, children, system->shift())
+                << " rotate=" << shown_vector(document_, children, system->rotate());
         }
         if (id == current_) {
             out << "  [current]";
@@ -532,7 +555,7 @@ Outcome Session::run(const ListCommand&) {
     out << "Parameters:\n";
     for (const core::Uuid& id : document_.parameter_ids()) {
         const core::Parameter* parameter = document_.parameter(id);
-        out << "  " << parameter->name() << " = " << shown(document_, parameter->source());
+        out << "  " << parameter->name() << " = " << shown(document_, children, parameter->source());
         if (evaluated) {
             const std::optional<double> value = evaluator.parameter_value(id);
             if (value.has_value()) {
@@ -548,8 +571,8 @@ Outcome Session::run(const ListCommand&) {
         const core::NamedEntity* system = document_.entity(shape->coordinate_system());
         out << "  " << shape->name() << " (" << io::primitive_name(shape->type()) << ") in "
             << (system != nullptr ? system->name() : std::string("?"))
-            << " size=" << shown_vector(document_, shape->dimensions())
-            << " position=" << shown_vector(document_, shape->position())
+            << " size=" << shown_vector(document_, children, shape->dimensions())
+            << " position=" << shown_vector(document_, children, shape->position())
             << " color=" << shape->color() << " opacity=" << format_number(shape->opacity())
             << '\n';
         for (const auto& [key, value] : shape->attributes()) {

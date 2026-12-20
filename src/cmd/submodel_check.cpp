@@ -6,6 +6,7 @@
 #include <system_error>
 #include <utility>
 
+#include "cmd/file_child_source.hpp"
 #include "cmd/submodel_path.hpp"
 #include "core/evaluator.hpp"
 #include "io/file_util.hpp"
@@ -122,9 +123,17 @@ std::string submodel_problem(const std::filesystem::path& container,
         }
 
         const io::FileData data = read_model(file);
+
+        // The loop check comes first: evaluating the child may load its own
+        // submodels, which would not end if the files include each other.
+        std::vector<std::filesystem::path> stack{self, file};
+        std::vector<std::string> chain{self.filename().string(), file.filename().string()};
+        check_no_loop(data, file.parent_path(), stack, chain);
+
         try {
             io::LoadResult child = io::build_document(data);
-            core::ModelEvaluator evaluator(child.document);
+            FileChildSource children(file);
+            core::ModelEvaluator evaluator(child.document, &children);
             const core::EvaluationReport report = evaluator.evaluate();
             if (!report.ok()) {
                 throw ChildProblem("does not evaluate: " + report.problems.front().message);
@@ -134,10 +143,6 @@ std::string submodel_problem(const std::filesystem::path& container,
         } catch (const std::exception& problem) {
             throw ChildProblem(std::string("not a valid model file: ") + problem.what());
         }
-
-        std::vector<std::filesystem::path> stack{self, file};
-        std::vector<std::string> chain{self.filename().string(), file.filename().string()};
-        check_no_loop(data, file.parent_path(), stack, chain);
         return {};
     } catch (const ChildProblem& problem) {
         return problem.what();
