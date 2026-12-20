@@ -138,6 +138,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/json_tests.cpp
         tests/name_generator_tests.cpp
         tests/persistence_flow_tests.cpp
+        tests/reference_helper_tests.cpp
         tests/reference_integration_tests.cpp
         tests/reference_tests.cpp
         tests/restore_tests.cpp

@@ -58,10 +58,28 @@ ReferenceParse Reference::parse(std::string_view text) {
     }
 }
 
-Reference Reference::tail() const {
+Reference Reference::from_segments(std::vector<Segment> segments) {
     Reference result;
+    result.segments_ = std::move(segments);
+    return result;
+}
+
+Reference Reference::tail() const { return drop_front(1); }
+
+Reference Reference::drop_front(std::size_t count) const {
+    Reference result;
+    if (segments_.size() > count) {
+        result.segments_.assign(segments_.begin() + static_cast<std::ptrdiff_t>(count),
+                                segments_.end());
+    }
+    return result;
+}
+
+Reference Reference::with_head(Segment head) const {
+    Reference result;
+    result.segments_.push_back(std::move(head));
     if (segments_.size() > 1) {
-        result.segments_.assign(segments_.begin() + 1, segments_.end());
+        result.segments_.insert(result.segments_.end(), segments_.begin() + 1, segments_.end());
     }
     return result;
 }

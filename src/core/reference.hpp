@@ -16,7 +16,7 @@ struct ReferenceParse;
 // identity (an entity id, written "@<32 hex digits>"). What a segment means
 // depends on the scope it is resolved in: the head is resolved in the model
 // that holds the expression, and each later segment in the scope the previous
-// one names (a shape, and in future a submodel).
+// one names (a submodel's child model, or a shape).
 class Reference {
 public:
     struct Segment {
@@ -48,6 +48,11 @@ public:
     // segment that starts with '@' but is not followed by a valid id.
     [[nodiscard]] static ReferenceParse parse(std::string_view text);
 
+    // Builds a reference from segments that are already separate, for example
+    // after translating each one from a name to an identity. No checks are
+    // made on the segments; an empty list gives the empty reference.
+    [[nodiscard]] static Reference from_segments(std::vector<Segment> segments);
+
     [[nodiscard]] bool empty() const noexcept { return segments_.empty(); }
     [[nodiscard]] std::size_t size() const noexcept { return segments_.size(); }
     [[nodiscard]] bool is_nested() const noexcept { return segments_.size() > 1; }
@@ -56,8 +61,20 @@ public:
     // The first segment; the reference must not be empty.
     [[nodiscard]] const Segment& head() const { return segments_.front(); }
 
+    // The last segment; the reference must not be empty. In `leg.foot.width`
+    // it is the field that is read.
+    [[nodiscard]] const Segment& last() const { return segments_.back(); }
+
     // Everything after the head; empty when there is no tail.
     [[nodiscard]] Reference tail() const;
+
+    // Everything after the first `count` segments; empty when `count` is at
+    // least the size. tail() is drop_front(1).
+    [[nodiscard]] Reference drop_front(std::size_t count) const;
+
+    // The same path with the first segment replaced. On an empty reference the
+    // result is the one segment.
+    [[nodiscard]] Reference with_head(Segment head) const;
 
     [[nodiscard]] std::string to_string() const;
 
