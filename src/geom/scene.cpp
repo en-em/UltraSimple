@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <exception>
 #include <filesystem>
+#include <memory>
 #include <system_error>
 #include <utility>
 #include <vector>
 
+#include "core/child_source.hpp"
 #include "geom/transform.hpp"
 #include "io/file_util.hpp"
 #include "io/json_format.hpp"
@@ -127,10 +129,11 @@ bool is_being_included(const std::vector<fs::path>& chain, const fs::path& file)
 
 // Adds the shapes of the submodel instances of one model, and of the instances
 // inside them. `chain` holds the files being included, outermost first, the
-// file of `document` last.
+// file of `document` last. `children` loads the submodel files of `document`.
 void add_submodels(const core::Document& document, const core::ModelEvaluator& evaluator,
                    const fs::path& container_file, const Mat4& base, const std::string& prefix,
-                   std::vector<fs::path>& chain, SceneResult& result) {
+                   core::ChildSource* children, std::vector<fs::path>& chain,
+                   SceneResult& result) {
     for (const core::Uuid& id : document.submodel_ids()) {
         const core::Submodel* submodel = document.submodel(id);
         const std::string instance = prefix + submodel->name();
@@ -168,7 +171,15 @@ void add_submodels(const core::Document& document, const core::ModelEvaluator& e
             result.warnings.push_back("submodel '" + instance + "': " + warning);
         }
 
-        core::ModelEvaluator child_evaluator(loaded->document);
+        // The child's own expressions may read from its submodels, so its
+        // evaluator needs the source of the child's files, and so do the
+        // instances inside it.
+        std::shared_ptr<core::ChildSource> child_source;
+        if (children != nullptr) {
+            child_source = children->load(*submodel).source;
+        }
+
+        core::ModelEvaluator child_evaluator(loaded->document, child_source.get());
         const core::EvaluationReport report = child_evaluator.evaluate();
         if (!report.ok()) {
             skip("the file does not evaluate: " + report.problems.front().message);
@@ -179,8 +190,8 @@ void add_submodels(const core::Document& document, const core::ModelEvaluator& e
         add_shapes(loaded->document, child_evaluator, child_base, instance + "/", result);
 
         chain.push_back(file);
-        add_submodels(loaded->document, child_evaluator, file, child_base, instance + "/", chain,
-                      result);
+        add_submodels(loaded->document, child_evaluator, file, child_base, instance + "/",
+                      child_source.get(), chain, result);
         chain.pop_back();
     }
 }
@@ -210,12 +221,14 @@ SceneResult build_scene(const core::Document& document, const core::ModelEvaluat
 }
 
 SceneResult build_scene(const core::Document& document, const core::ModelEvaluator& evaluator,
-                        const std::filesystem::path& container_file) {
+                        const std::filesystem::path& container_file,
+                        core::ChildSource* children) {
     SceneResult result;
     add_shapes(document, evaluator, Mat4::identity(), "", result);
 
     std::vector<fs::path> chain{container_file};
-    add_submodels(document, evaluator, container_file, Mat4::identity(), "", chain, result);
+    add_submodels(document, evaluator, container_file, Mat4::identity(), "", children, chain,
+                  result);
     return result;
 }
 
