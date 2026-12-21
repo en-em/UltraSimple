@@ -182,7 +182,7 @@ SubmodelData read_submodel(const json& value, const std::string& path) {
         for (std::size_t i = 0; i < list->size(); ++i) {
             const std::string item_path = at(list_path, i);
             OverrideData entry;
-            entry.parameter = required_string((*list)[i], item_path, "parameter");
+            entry.target = required_string((*list)[i], item_path, "target");
             entry.name = required_string((*list)[i], item_path, "name");
             entry.expr = required_string((*list)[i], item_path, "expr");
             data.overrides.push_back(std::move(entry));
@@ -196,7 +196,7 @@ SubmodelData read_submodel(const json& value, const std::string& path) {
         for (std::size_t i = 0; i < list->size(); ++i) {
             const std::string item_path = at(list_path, i);
             HideData entry;
-            entry.shape = required_string((*list)[i], item_path, "shape");
+            entry.target = required_string((*list)[i], item_path, "target");
             entry.name = required_string((*list)[i], item_path, "name");
             data.hidden.push_back(std::move(entry));
         }
@@ -268,7 +268,7 @@ std::string to_json_text(const FileData& data) {
         json changes = json::array();
         for (const auto& change : entry.overrides) {
             json change_item = json::object();
-            change_item["parameter"] = change.parameter;
+            change_item["target"] = change.target;
             change_item["name"] = change.name;
             change_item["expr"] = change.expr;
             changes.push_back(std::move(change_item));
@@ -278,7 +278,7 @@ std::string to_json_text(const FileData& data) {
         json hides = json::array();
         for (const auto& hide : entry.hidden) {
             json hide_item = json::object();
-            hide_item["shape"] = hide.shape;
+            hide_item["target"] = hide.target;
             hide_item["name"] = hide.name;
             hides.push_back(std::move(hide_item));
         }

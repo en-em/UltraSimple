@@ -66,19 +66,22 @@ struct ShapeData {
     bool operator==(const ShapeData&) const = default;
 };
 
-// An override a container makes of a parameter of its child (PROJECT.md
-// section 8.3). `parameter` is the id of the parameter inside the child file,
-// `name` is a label for messages, `expr` is written in the container's scope.
+// An override a container makes of a value somewhere below a submodel instance
+// (PROJECT.md section 8.3). `target` is a path of identities, written
+// "@<id>.@<id>...": the ids of the instances to pass through, then the id of the
+// parameter, or the id of a shape and a field name such as "width". `name` is a
+// label for messages; `expr` is written in the container's scope.
 struct OverrideData {
-    std::string parameter;
+    std::string target;
     std::string name;
     std::string expr;
     bool operator==(const OverrideData&) const = default;
 };
 
-// A shape of the child that the container hides; `shape` is its id in the child.
+// A shape below the instance that the container hides; `target` is the ids of
+// the instances to pass through, then the id of the shape.
 struct HideData {
-    std::string shape;
+    std::string target;
     std::string name;
     bool operator==(const HideData&) const = default;
 };
