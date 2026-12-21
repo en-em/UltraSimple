@@ -8,7 +8,10 @@
 
 #include "cmd/file_child_source.hpp"
 #include "cmd/submodel_path.hpp"
+#include "core/dimension_fields.hpp"
 #include "core/evaluator.hpp"
+#include "core/pure_expression.hpp"
+#include "core/reference.hpp"
 #include "io/file_util.hpp"
 #include "io/json_format.hpp"
 #include "io/snapshot.hpp"
@@ -102,6 +105,93 @@ void check_no_loop(const io::FileData& data, const std::filesystem::path& folder
     }
 }
 
+bool is_id(const std::string& text, const core::Uuid& id) {
+    core::Uuid parsed;
+    return core::Uuid::parse(text, parsed) && parsed == id;
+}
+
+// The outcome of checking one target. `readable` is false when a file on the
+// way cannot be read; `reason` is empty when the target still fits.
+struct Verdict {
+    bool readable = true;
+    std::string reason;
+};
+
+// Follows `target` from the child whose data is `data` (stored in `file`) and
+// says whether it still fits. For an override the target ends in a parameter id
+// or in a shape id and a field name; for a hide it ends in a shape id. All
+// segments before that are instances to pass through, each in the file of the
+// one before.
+Verdict check_target(io::FileData data, std::filesystem::path file,
+                     const core::Reference& target, bool is_hide) {
+    const auto& segments = target.segments();
+    const bool field = !is_hide && !target.last().is_identity();
+    const std::size_t instance_count = field ? segments.size() - 2 : segments.size() - 1;
+
+    for (std::size_t i = 0; i < instance_count; ++i) {
+        const auto found = std::find_if(
+            data.submodels.begin(), data.submodels.end(),
+            [&](const io::SubmodelData& entry) { return is_id(entry.id, segments[i].id); });
+        if (found == data.submodels.end()) {
+            return {true, "submodel deleted in " + file.filename().string()};
+        }
+        const std::filesystem::path next =
+            canonical_or_normal(resolve_submodel_path(file.parent_path(), found->path));
+        try {
+            data = read_model(next);
+        } catch (const ChildProblem&) {
+            return {false, {}};
+        }
+        file = next;
+    }
+
+    const std::string where = file.filename().string();
+    const core::Uuid& id = segments[instance_count].id;
+
+    if (is_hide) {
+        const bool exists = std::any_of(
+            data.shapes.begin(), data.shapes.end(),
+            [&](const io::ShapeData& entry) { return is_id(entry.id, id); });
+        if (!exists) {
+            return {true, "shape deleted in " + where};
+        }
+        return {};
+    }
+
+    if (!field) {
+        const auto found = std::find_if(
+            data.parameters.begin(), data.parameters.end(),
+            [&](const io::ParameterData& entry) { return is_id(entry.id, id); });
+        if (found == data.parameters.end()) {
+            return {true, "parameter deleted in " + where};
+        }
+        if (!core::is_pure_expression(found->expr)) {
+            return {true, "parameter is no longer a plain number in " + where};
+        }
+        return {};
+    }
+
+    const auto found = std::find_if(
+        data.shapes.begin(), data.shapes.end(),
+        [&](const io::ShapeData& entry) { return is_id(entry.id, id); });
+    if (found == data.shapes.end()) {
+        return {true, "shape deleted in " + where};
+    }
+    const std::string& name = target.last().name;
+    const std::optional<core::PrimitiveType> type = io::primitive_from_name(found->type);
+    std::optional<std::size_t> index;
+    if (type.has_value()) {
+        index = core::dimension_field_index(*type, name);
+    }
+    if (!index.has_value() || *index >= found->dimensions.size()) {
+        return {true, "shape has no field '" + name + "' in " + where};
+    }
+    if (!core::is_pure_expression(found->dimensions[*index])) {
+        return {true, "field '" + name + "' is no longer a plain number in " + where};
+    }
+    return {};
+}
+
 }  // namespace
 
 bool same_file(const std::filesystem::path& a, const std::filesystem::path& b) {
@@ -157,6 +247,37 @@ std::vector<UnresolvedSubmodel> find_unresolved(const core::Document& document,
         std::string reason = submodel_problem(container, instance->path());
         if (!reason.empty()) {
             result.push_back({id, instance->name(), instance->path(), std::move(reason)});
+        }
+    }
+    return result;
+}
+
+std::vector<StaleEntry> find_stale(const core::Document& document,
+                                   const std::filesystem::path& container) {
+    std::vector<StaleEntry> result;
+    for (const core::Uuid& id : document.submodel_ids()) {
+        const core::Submodel* instance = document.submodel(id);
+        if (instance->overrides().empty() && instance->hides().empty()) {
+            continue;
+        }
+        try {
+            const std::filesystem::path file = canonical_or_normal(
+                resolve_submodel_path(container.parent_path(), instance->path()));
+            const io::FileData data = read_model(file);
+            for (const core::SubmodelOverride& change : instance->overrides()) {
+                const Verdict verdict = check_target(data, file, change.target, false);
+                if (verdict.readable && !verdict.reason.empty()) {
+                    result.push_back({id, instance->name(), false, change.name, verdict.reason});
+                }
+            }
+            for (const core::SubmodelHide& hide : instance->hides()) {
+                const Verdict verdict = check_target(data, file, hide.target, true);
+                if (verdict.readable && !verdict.reason.empty()) {
+                    result.push_back({id, instance->name(), true, hide.name, verdict.reason});
+                }
+            }
+        } catch (const std::exception&) {
+            continue;
         }
     }
     return result;

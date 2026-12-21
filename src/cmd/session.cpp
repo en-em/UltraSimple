@@ -207,6 +207,25 @@ Session Session::open(const std::filesystem::path& file, NamePrefixes prefixes) 
         for (const UnresolvedSubmodel& item : session.unresolved_submodels()) {
             session.load_warnings_.push_back("submodel '" + item.name + "': " + item.path + ": " +
                                              item.reason);
+            // Overrides and hides of a submodel that cannot be used are kept.
+            const core::Submodel* instance = session.document_.submodel(item.id);
+            if (instance != nullptr &&
+                (!instance->overrides().empty() || !instance->hides().empty())) {
+                session.load_warnings_.push_back(
+                    "submodel '" + item.name + "': " +
+                    std::to_string(instance->overrides().size()) + " override(s) and " +
+                    std::to_string(instance->hides().size()) +
+                    " hide(s) are kept and apply again when the file can be used");
+            }
+        }
+        if (!session.base_directory_.empty()) {
+            for (const StaleEntry& entry :
+                 find_stale(session.document_, session.base_directory_ / file.filename())) {
+                session.load_warnings_.push_back(
+                    "submodel '" + entry.submodel_name + "': " +
+                    (entry.is_hide ? "hide '" : "override '") + entry.label +
+                    "' is stale: " + entry.reason + " (kept, not applied)");
+            }
         }
         return session;
     } catch (const std::exception& error) {
