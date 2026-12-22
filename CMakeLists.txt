@@ -142,6 +142,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/nested_evaluator_tests.cpp
         tests/nested_scene_tests.cpp
         tests/nested_session_tests.cpp
+        tests/override_evaluator_tests.cpp
         tests/override_storage_tests.cpp
         tests/persistence_flow_tests.cpp
         tests/reference_helper_tests.cpp

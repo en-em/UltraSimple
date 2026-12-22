@@ -15,8 +15,8 @@ struct DimensionField {
 
 // The index of the dimension that a field name stands for, as in
 // "leg.foot.width", or nothing if the primitive has no such field. The layout of
-// the truncated pyramid is not specified yet, so it has no fields.
-// (The evaluator still has its own copy of this table; #68 switches it over.)
+// the truncated pyramid is not specified yet, so it has no fields. Used by the
+// evaluator, the stale check of overrides and the storage of override targets.
 [[nodiscard]] inline std::optional<std::size_t> dimension_field_index(PrimitiveType type,
                                                                       std::string_view field) {
     static constexpr DimensionField kBox[] = {{"width", 0}, {"height", 1}, {"depth", 2}};
