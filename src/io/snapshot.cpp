@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "core/expression_text.hpp"
+#include "core/reference.hpp"
 
 namespace ultrasimple::io {
 namespace {
@@ -16,8 +17,38 @@ core::Uuid parse_id(const std::string& path, const std::string& text) {
     return id;
 }
 
+// Reads the target of an override or a hide. An override targets a parameter
+// (identities only) or a dimension (identities and a field name); a hide
+// targets a shape (identities only).
+core::Reference parse_target(const std::string& path, const std::string& text, bool is_hide) {
+    const core::ReferenceParse parsed = core::Reference::parse(text);
+    if (!parsed.reference.has_value()) {
+        throw FormatError(path, "'" + text + "' is not a valid target: " + parsed.error);
+    }
+    const core::Reference& target = *parsed.reference;
+    const bool valid = is_hide ? core::is_entity_path(target)
+                               : (core::is_entity_path(target) || core::is_field_path(target));
+    if (!valid) {
+        throw FormatError(path, "'" + text +
+                                    "' is not a valid target: expected the ids of submodels, "
+                                    "then " +
+                                    (is_hide ? std::string("the id of a shape")
+                                             : std::string("the id of a parameter, or the id "
+                                                           "of a shape and a field name")));
+    }
+    return target;
+}
+
 std::string index_path(const char* section, std::size_t index, const char* field) {
     return std::string(section) + "[" + std::to_string(index) + "]." + field;
+}
+
+// The path of a field of an entry in a list of a submodel, for example
+// "submodels[0].overrides[1].target".
+std::string nested_path(std::size_t submodel, const char* list, std::size_t index,
+                        const char* field) {
+    return "submodels[" + std::to_string(submodel) + "]." + list + "[" + std::to_string(index) +
+           "]." + field;
 }
 
 std::string label(const char* section, std::size_t index, const std::string& name) {
@@ -80,8 +111,16 @@ FileData snapshot(const core::Document& document) {
 
     for (const core::Uuid& id : document.submodel_ids()) {
         const core::Submodel* instance = document.submodel(id);
-        data.submodels.push_back({id.str(), instance->name(), instance->path(),
-                                  instance->coordinate_system().str()});
+        SubmodelData entry(id.str(), instance->name(), instance->path(),
+                           instance->coordinate_system().str());
+        for (const core::SubmodelOverride& change : instance->overrides()) {
+            entry.overrides.push_back({change.target.to_string(), change.name,
+                                       identity_form(document, change.expression)});
+        }
+        for (const core::SubmodelHide& hide : instance->hides()) {
+            entry.hidden.push_back({hide.target.to_string(), hide.name});
+        }
+        data.submodels.push_back(std::move(entry));
     }
 
     for (const core::Tombstone& stone : document.tombstones()) {
@@ -215,10 +254,44 @@ LoadResult build_document(const FileData& data) {
         const core::Uuid id = parse_id(index_path("submodels", i, "id"), entry.id);
         const core::Uuid system =
             parse_id(index_path("submodels", i, "coordinate_system"), entry.coordinate_system);
+
+        // A malformed target is a structural error, whether or not the entry is kept.
+        std::vector<core::SubmodelOverride> changes;
+        for (std::size_t j = 0; j < entry.overrides.size(); ++j) {
+            const OverrideData& change = entry.overrides[j];
+            changes.push_back(
+                {parse_target(nested_path(i, "overrides", j, "target"), change.target, false),
+                 change.name, change.expr});
+        }
+        std::vector<core::SubmodelHide> hides;
+        for (std::size_t j = 0; j < entry.hidden.size(); ++j) {
+            const HideData& hide = entry.hidden[j];
+            hides.push_back(
+                {parse_target(nested_path(i, "hidden", j, "target"), hide.target, true),
+                 hide.name});
+        }
+
         try {
             document.restore_submodel(id, entry.name, entry.path, system);
         } catch (const core::DocumentError& error) {
             warn(label("submodels", i, entry.name), std::string("skipped: ") + error.what());
+            continue;
+        }
+
+        core::Submodel* instance = document.submodel(id);
+        for (const core::SubmodelOverride& change : changes) {
+            if (instance->find_override(change.target) != nullptr) {
+                warn(label("submodels", i, entry.name),
+                     "override of '" + change.name + "' skipped: the target is overridden twice");
+                continue;
+            }
+            instance->set_override(change.target, change.name, change.expression);
+        }
+        for (const core::SubmodelHide& hide : hides) {
+            if (!instance->hide(hide.target, hide.name)) {
+                warn(label("submodels", i, entry.name),
+                     "hide of '" + hide.name + "' skipped: the shape is hidden twice");
+            }
         }
     }
 

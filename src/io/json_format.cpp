@@ -172,6 +172,35 @@ SubmodelData read_submodel(const json& value, const std::string& path) {
     data.name = required_string(value, path, "name");
     data.path = required_string(value, path, "path");
     data.coordinate_system = required_string(value, path, "coordinate_system");
+
+    // The two lists may be absent; they then count as empty.
+    if (const json* list = find_member(value, path, "overrides"); list != nullptr) {
+        const std::string list_path = join(path, "overrides");
+        if (!list->is_array()) {
+            fail(list_path, "expected an array");
+        }
+        for (std::size_t i = 0; i < list->size(); ++i) {
+            const std::string item_path = at(list_path, i);
+            OverrideData entry;
+            entry.target = required_string((*list)[i], item_path, "target");
+            entry.name = required_string((*list)[i], item_path, "name");
+            entry.expr = required_string((*list)[i], item_path, "expr");
+            data.overrides.push_back(std::move(entry));
+        }
+    }
+    if (const json* list = find_member(value, path, "hidden"); list != nullptr) {
+        const std::string list_path = join(path, "hidden");
+        if (!list->is_array()) {
+            fail(list_path, "expected an array");
+        }
+        for (std::size_t i = 0; i < list->size(); ++i) {
+            const std::string item_path = at(list_path, i);
+            HideData entry;
+            entry.target = required_string((*list)[i], item_path, "target");
+            entry.name = required_string((*list)[i], item_path, "name");
+            data.hidden.push_back(std::move(entry));
+        }
+    }
     return data;
 }
 
@@ -235,6 +264,26 @@ std::string to_json_text(const FileData& data) {
         item["name"] = entry.name;
         item["path"] = entry.path;
         item["coordinate_system"] = entry.coordinate_system;
+
+        json changes = json::array();
+        for (const auto& change : entry.overrides) {
+            json change_item = json::object();
+            change_item["target"] = change.target;
+            change_item["name"] = change.name;
+            change_item["expr"] = change.expr;
+            changes.push_back(std::move(change_item));
+        }
+        item["overrides"] = std::move(changes);
+
+        json hides = json::array();
+        for (const auto& hide : entry.hidden) {
+            json hide_item = json::object();
+            hide_item["target"] = hide.target;
+            hide_item["name"] = hide.name;
+            hides.push_back(std::move(hide_item));
+        }
+        item["hidden"] = std::move(hides);
+
         submodels.push_back(std::move(item));
     }
     root["submodels"] = std::move(submodels);

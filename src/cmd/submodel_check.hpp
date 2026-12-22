@@ -37,4 +37,24 @@ struct UnresolvedSubmodel {
 [[nodiscard]] std::vector<UnresolvedSubmodel> find_unresolved(
     const core::Document& document, const std::filesystem::path& container);
 
+// An override or a hide that no longer fits the files below it (D53): the
+// parameter or shape it names was deleted, a submodel on its way was deleted,
+// a parameter or dimension is no longer a plain number, or the field is gone.
+// It is kept in the container and reported, but not applied.
+struct StaleEntry {
+    core::Uuid submodel;       // the instance of the container that holds the entry
+    std::string submodel_name;
+    bool is_hide{false};
+    std::string label;         // the name shown to the user, such as "inner.k"
+    std::string reason;        // for example "parameter deleted in inner.usm"
+};
+
+// Checks the overrides and hides of every submodel of `document` against the
+// files they point into, following the chain of child files for a target that
+// goes through several instances. `container` is the absolute path of the file
+// that holds `document`. A submodel, or a file further down the chain, that
+// cannot be read is skipped: that is an unresolved submodel, not a stale entry.
+[[nodiscard]] std::vector<StaleEntry> find_stale(const core::Document& document,
+                                                 const std::filesystem::path& container);
+
 }  // namespace ultrasimple::cmd

@@ -27,6 +27,7 @@ add_library(ultrasimple_core
     src/core/evaluator.cpp
     src/core/expression_text.cpp
     src/core/parameter.cpp
+    src/core/pure_expression.cpp
     src/core/reference.cpp
     src/core/shape.cpp
     src/core/uuid.cpp
@@ -141,6 +142,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/nested_evaluator_tests.cpp
         tests/nested_scene_tests.cpp
         tests/nested_session_tests.cpp
+        tests/override_storage_tests.cpp
         tests/persistence_flow_tests.cpp
         tests/reference_helper_tests.cpp
         tests/reference_integration_tests.cpp
