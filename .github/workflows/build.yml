@@ -12,6 +12,10 @@ env:
 # Every job builds the graphical interface, which is the default. The job names
 # keep the text "(interface ON)" so that checks that are required by name keep
 # matching.
+#
+# macOS is not part of these checks: its runners were often unavailable and the
+# job was cancelled before it started. It lives in build-macos.yml and is run by
+# hand (Actions, build-macos, Run workflow, pick the branch).
 jobs:
   build:
     name: ${{ matrix.os }} (interface ON)
@@ -30,9 +34,6 @@ jobs:
           - os: windows-latest
             triplet: x64-windows
             generator_args: '-A x64'
-          - os: macos-latest
-            triplet: arm64-osx
-            generator_args: '-G Ninja'
     runs-on: ${{ matrix.os }}
 
     steps:
