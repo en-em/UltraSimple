@@ -215,7 +215,7 @@ Only the box can be created from text commands so far.
 | D53 | **Overrides and hides.** `set! <path> = <expr>` overrides a parameter or a shape dimension of a child, at any depth (D55); `unset! <path>` clears the override; `hide <path>` and `show <path>` hide and show a shape of a child. The `!` marks the intent: `set!` changes only the container's copy and fails with a hint to use `set` on a name that is not inside a submodel, while `set` on a name inside a submodel edits that model (D56). The overridden value must be a pure number in the file that defines it (D5). The override value is an **expression** written in the container's scope: the container's parameters and the values of its children, including other instances (D52). In the file each `submodels` entry gets `overrides` and `hidden` lists keyed by a path of UUIDs (D55), each entry also carrying the name as a label for messages when the child is unavailable (§8.3). Names are what users enter and see; UUIDs are stored (D26). An override whose target was deleted in the child, or is no longer a pure number there, is **stale**: it stays in the file, is not applied (the child's own value is used), and is flagged in `list` and with a load warning until the user fixes it with `set!` or `unset!` (D19). Overrides and hides are part of the document snapshot, so undo and redo cover them (D43); deleting a submodel deletes them. Decided 14 Dec 2026; resolves §16 item 6. Refined on 22 Dec 2026 by D55 (any depth, dimensions) and D56 (`set` inside a submodel); where they differ, D55 and D56 apply. Storage and the stale check on load built in PR 71 | One dedicated verb keeps overrides distinct from local parameters; UUID keys survive renames |
 | D54 | **Evaluation across models.** There is one dependency graph per top-level model, expanded over its submodel instances: each resolved instance contributes copies of the child's parameter and dimension nodes, keyed by the chain of instance UUIDs and expanded recursively, so the same file included twice gives independent copies. An expression is resolved in the scope where it was written: a child's expressions see only the child's names, an override expression sees the container's. An override replaces the expression of the target parameter or dimension in that instance's copy. The expansion also follows override paths, so a deep target is expanded even when no expression reads from it (D55). Because of overrides a child's value can depend on its container's values, so **cycles can span models**: if the child has `height = width`, the container may set `child.width = 42` and `height` becomes 42, but `child.width = child.height` is a cycle. The topological sort over the expanded graph finds such cycles and the error shows the path across instances, for example `p -> leg.width -> leg.height (override) -> p`. Evaluation stays all-or-nothing (D34). `ModelEvaluator` does no file access; the session hands it the loaded child documents. Supersedes the graph part of D30; D18 stands. Decided 14 Dec 2026. Built so far (PR 65): the graph expands over the instances that expressions read from; overrides are not evaluated yet | The earlier "no cross-model cycles" argument assumed number-only overrides; with expression overrides the graph has to span instances |
 | D55 | **Overrides and hides at any depth, and on dimensions.** Anything that a reference can name (D52) can be overridden: a parameter or a shape dimension of a child, a grandchild or deeper, for example `set! foo.bar.baz.box1.height = param1`; a shape at any depth can be hidden. The target is stored in the container's `submodels` entry as a path of identities: the ids of the instances to pass through, then a parameter id, or a shape id and a field name (§7.2). Examples: `@<bar>.@<baz>.@<param>`, `@<bar>.@<baz>.@<box1>.height`; a hide ends in a shape id. Only the field name stays text (D27). The expression is evaluated in the **container's** scope, so it may use the container's parameters and children; a child's own expressions still see only the child's names (D54). An override applies to that chain of instances only, so the same file included twice stays independent. **Precedence:** if several models override the same value, the one written in the outermost model wins; the inner override stays stored, unchanged, and is shadowed. **Purity** (D5) is judged on the expression in the file that defines the target, not on an override made by a model in between. **Stale** (D19, D53) also covers an instance or shape deleted on the way, a field that no longer exists and a dimension that is no longer a pure number; a file on the way that cannot be read makes the submodel unresolved (D51), and its entries are kept and reported. Names are what users type and see. Supersedes D17. Decided 22 Dec 2026; storage and stale detection built in PR 71 | Anything that can be named can be changed; outermost-wins removes the ambiguity that D17 avoided |
-| D56 | **`set` resolves names in the target model.** In `set <path> = <value>` the path is split at the last submodel it passes through, and the command is carried out in that model as if the model were open in a window of its own and the command were typed there. `set foo.bar.baz.box1.height = 42` edits the model of `baz`. `set foo.bar.baz.box1.height = param1` looks `param1` up in `baz` and fails if `baz` has no such name, with a hint that `set!` evaluates its value in the current model instead (D55). The edit changes the **file** of that model, so every instance of it, wherever it is included, changes; the message says which file changed and how many instances of it the current model has. A command that names things in two different models is an error. Several models can change in one command, so the session keeps a **workspace**: the models it has opened, each with its document, its saved state and a dirty flag, served to the evaluator and the scene from memory, so unsaved edits of a child are seen by its containers. For now a session has one history: an entry holds the snapshots of every model the command changed, and `undo` restores them all (D43). `save` writes every changed model, and `quit` warns and names the unsaved ones. A command is all-or-nothing across models: the edited model and the current model must both still evaluate, or nothing changes (D34). Other editing commands (`rename`, `delete`, `move`, `attr`) will take hierarchical names by the same rule later. Editing several models in separate windows is future work ([#72](https://github.com/en-em/UltraSimple/issues/72)). Decided 22 Dec 2026; **Planned** | The same meaning as editing the model on its own; no name is silently captured from another model |
+| D56 | **`set` resolves names in the target model.** In `set <path> = <value>` the path is split at the last submodel it passes through, and the command is carried out in that model as if the model were open in a window of its own and the command were typed there. `set foo.bar.baz.box1.height = 42` edits the model of `baz`. `set foo.bar.baz.box1.height = param1` looks `param1` up in `baz` and fails if `baz` has no such name, with a hint that `set!` evaluates its value in the current model instead (D55). The edit changes the **file** of that model, so every instance of it, wherever it is included, changes; the message says which file changed and how many instances of it the current model has. A command that names things in two different models is an error. Several models can change in one command, so the session keeps a **workspace**: the models it has opened, each with its document, its saved state and a dirty flag, served to the evaluator and the scene from memory, so unsaved edits of a child are seen by its containers. For now a session has one history: an entry holds the snapshots of every model the command changed, and `undo` restores them all (D43). `save` writes every changed model, and `quit` warns and names the unsaved ones. A command is all-or-nothing across models: the edited model and the current model must both still evaluate, or nothing changes (D34). Other editing commands (`rename`, `delete`, `move`, `attr`) will take hierarchical names by the same rule later. Editing several models in separate windows is future work ([#72](https://github.com/en-em/UltraSimple/issues/72)). Implementation: [#74](https://github.com/en-em/UltraSimple/issues/74). Decided 22 Dec 2026; **Planned** | The same meaning as editing the model on its own; no name is silently captured from another model |
 
 ---
 
@@ -654,8 +654,9 @@ model at the end of the path, as if it were open in a window of its own:
 - The session keeps the edited model in memory until `save`, which writes every changed model;
   containers see the unsaved edit. `rename`, `delete`, `move` and `attr` will accept the same
   paths later; a command that names things in two models is an error.
-- Separate windows for several models are future work
-  ([#72](https://github.com/en-em/UltraSimple/issues/72)).
+- The workspace and `set` inside a submodel are tracked in
+  [#74](https://github.com/en-em/UltraSimple/issues/74); separate windows for several models
+  are future work ([#72](https://github.com/en-em/UltraSimple/issues/72)).
 
 ---
 
@@ -716,7 +717,7 @@ and the short state of each one.
 | 5 | Identity form on save, command-line tool, PROJECT.md refresh | Done (PR 5) |
 | 6 | **Text commands** to add and manipulate geometry, with undo/redo | Done (box and transforms: PR 6; parser and names: PR 7; session, undo, config: PR 11; `edit`, `run`, docs: PR 12) |
 | 6a | Text attributes on the model and its shapes: storage, `attr`, `unattr`, `list` (D47–D49) | Done (PR 13) |
-| 7 | Submodels: references, overrides, hides, reload prompt | In progress; tracking issue [#16](https://github.com/en-em/UltraSimple/issues/16). Done: the `sub` command and file storage (PR 29), unresolved instances and include cycles by file identity (PR 31), nested reads through submodels (PR 65, [#20](https://github.com/en-em/UltraSimple/issues/20)), storage of overrides and hides at any depth with the stale check on load (PR 71, [#67](https://github.com/en-em/UltraSimple/issues/67)). Designed (D53–D56): evaluation over every instance ([#68](https://github.com/en-em/UltraSimple/issues/68)), the commands ([#69](https://github.com/en-em/UltraSimple/issues/69)), `set` inside a submodel. Open: attributes on submodels, changing a path, the reload prompt |
+| 7 | Submodels: references, overrides, hides, reload prompt | In progress; tracking issue [#16](https://github.com/en-em/UltraSimple/issues/16). Done: the `sub` command and file storage (PR 29), unresolved instances and include cycles by file identity (PR 31), nested reads through submodels (PR 65, [#20](https://github.com/en-em/UltraSimple/issues/20)), storage of overrides and hides at any depth with the stale check on load (PR 71, [#67](https://github.com/en-em/UltraSimple/issues/67)). Designed (D53–D56): evaluation over every instance ([#68](https://github.com/en-em/UltraSimple/issues/68)), the commands ([#69](https://github.com/en-em/UltraSimple/issues/69)), `set` inside a submodel ([#74](https://github.com/en-em/UltraSimple/issues/74)). Open: attributes on submodels, changing a path, the reload prompt |
 | 8 | Geometry generation (meshes, 4x4 transforms) | After 7 |
 | 9 | Graphics: viewport, camera, GUI panels and sliders | After 8 |
 | 10 | Polish: attributes UI, colors, opacity, config file | Last |
@@ -753,7 +754,8 @@ and the short state of each one.
   graph over every instance and every override path with cross-model cycle messages
   ([#68](https://github.com/en-em/UltraSimple/issues/68)), then the `set!`, `unset!`,
   `hide` and `show` commands ([#69](https://github.com/en-em/UltraSimple/issues/69)); `set`
-  inside a submodel needs the workspace of D56 and will get its own issue. Attributes on
+  inside a submodel needs the workspace of D56
+  ([#74](https://github.com/en-em/UltraSimple/issues/74)). Attributes on
   submodels, changing a path and the reload prompt still need design.
 
 ---
@@ -807,12 +809,13 @@ the decision in §4.
    [#27](https://github.com/en-em/UltraSimple/issues/27)
 8. **Reload prompt.** How `edit` and `run` detect and resolve a changed or unresolved child
    (D15, D19, D51). [#24](https://github.com/en-em/UltraSimple/issues/24)
-9. **Workspace of open models and `set` inside a submodel (D56).** The rule is decided; the
-   implementation (a session that holds several documents, one history, `save` of all
-   changed models, the evaluator and scene served from memory) needs its own issue, and
-   separate windows are [#72](https://github.com/en-em/UltraSimple/issues/72).
+9. ~~**Workspace of open models and `set` inside a submodel (D56).**~~ The rule is decided
+   (D56); the implementation (a session that holds several documents, one history, `save` of
+   all changed models, the evaluator and scene served from memory) is
+   [#74](https://github.com/en-em/UltraSimple/issues/74), and separate windows are
+   [#72](https://github.com/en-em/UltraSimple/issues/72).
 
-Items 1, 3, 4 and 9 have no milestone 7 issue yet; 1, 3 and 4 are not part of milestone 7.
+Items 1, 3 and 4 have no issue yet; they are not part of milestone 7.
 
 ---
 
@@ -843,8 +846,9 @@ Items 1, 3, 4 and 9 have no milestone 7 issue yet; 1, 3 and 4 are not part of mi
   yet (D53 to D55 are designed; #68 and #69).
 - The evaluator keeps its own copy of the table of shape field names; `core/dimension_fields.hpp`
   holds the shared one, and #68 switches the evaluator over.
-- `set` on a name inside a submodel (D56) is not built: it needs the workspace of open models,
-  and only the current model can be edited today.
+- `set` on a name inside a submodel (D56, [#74](https://github.com/en-em/UltraSimple/issues/74))
+  is not built: it needs the workspace of open models, and only the current model can be
+  edited today.
 - Child files are re-read on every `list` and on every edit that adds an expression referring
   to a submodel; there is no cache.
 - `list` can still show an identity for a hand-edited reference to an entity that was deleted
