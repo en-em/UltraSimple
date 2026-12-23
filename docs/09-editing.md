@@ -123,8 +123,8 @@ Tracking: [#17](https://github.com/en-em/UltraSimple/issues/17),
 
 ### 9.4 Overrides, hides and `set` inside a submodel (D52 to D56) — Planned
 
-The storage is built (§8.3, PR 71); evaluation is [#68](https://github.com/en-em/UltraSimple/issues/68)
-and the commands are [#69](https://github.com/en-em/UltraSimple/issues/69).
+The storage (§8.3, PR 71) and the evaluation ([#68](https://github.com/en-em/UltraSimple/issues/68),
+PR 76) are built; the commands are [#69](https://github.com/en-em/UltraSimple/issues/69).
 
 ```
 set! leg.height = table_height / 2            override a parameter of submodel leg
