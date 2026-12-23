@@ -9,17 +9,20 @@
   color, opacity, text attributes and submodels), undone, saved, loaded and evaluated from the
   command line.
 - Designed on 14 Dec 2026: nested references (D52, built in PR 65), override and hide
-  commands (D53) and evaluation over an expanded graph (D54, built only as far as nested
-  reads need). D30 was redone because cycles can span models.
+  commands (D53) and evaluation over an expanded graph (D54, built in PR 65 for nested reads
+  and in PR 76 for overrides). D30 was redone because cycles can span models.
 - Designed on 22 Dec 2026: overrides and hides at any depth and on shape dimensions, with the
   outermost override winning (D55, which supersedes D17), and `set` on a name inside a
   submodel resolved in the model it leads to, with a workspace of open models (D56). Built in
   PR 71: the storage of overrides and hides as paths of ids, with load warnings for stale
   entries found through the chain of child files.
-- Next, in milestone 7 ([#16](https://github.com/en-em/UltraSimple/issues/16)): the expanded
-  graph over every instance and every override path with cross-model cycle messages
-  ([#68](https://github.com/en-em/UltraSimple/issues/68)), then the `set!`, `unset!`,
-  `hide` and `show` commands ([#69](https://github.com/en-em/UltraSimple/issues/69)); `set`
-  inside a submodel needs the workspace of D56
+- Built in PR 76 ([#68](https://github.com/en-em/UltraSimple/issues/68)): the evaluator
+  expands the graph over every loadable instance and every override path, applies overrides
+  on parameters and dimensions at any depth with the outermost winning, ignores stale
+  overrides and entries on unresolved instances, reports cycles across models with names, and
+  gives values inside an instance chain.
+- Next, in milestone 7 ([#16](https://github.com/en-em/UltraSimple/issues/16)): the `set!`,
+  `unset!`, `hide` and `show` commands ([#69](https://github.com/en-em/UltraSimple/issues/69));
+  `set` inside a submodel needs the workspace of D56
   ([#74](https://github.com/en-em/UltraSimple/issues/74)). Attributes on
   submodels, changing a path and the reload prompt still need design.

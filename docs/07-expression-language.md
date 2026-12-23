@@ -22,8 +22,7 @@
     names its child model, a shape names its fields, a parameter ends the path.
   - Readable: a child's parameters (`leg.height`) and its shapes' dimensions
     (`leg.foot.width`), to any depth (`a.b.height`). The value is the one after the
-    instance's overrides (D54); overrides are not evaluated yet, so today it is the child's
-    own value.
+    instance's overrides, including those made by outer models (D54, PR 76).
   - Identity form: `@<submodel>.@<parameter>`, `@<submodel>.@<shape>.width`,
     `@<a>.@<b>.@<parameter>`. Users type and see names, and error messages never show ids;
     the translation uses the loaded child. A reference keeps the old name as a fallback label

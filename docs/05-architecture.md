@@ -38,9 +38,13 @@ Key structures:
   reads (`leg.height`, `a.b.width`) ask a `ChildSource` for the child document, which the
   session supplies (`FileChildSource`, relative to the folder of the model file). Each
   instance chain gets its own copies of the child's nodes, so the same file included twice
-  is independent, and include cycles are caught. **Planned (D54, D55):** expand over every
-  instance and every override path so that override expressions can replace child values,
-  and give instance-scoped lookups.
+  is independent, and include cycles are caught. The graph is expanded over every loadable
+  instance, to any depth, and applies the overrides (D54, D55, PR 76): an override replaces
+  the expression of its target in that chain's copy, is read in the scope of the model that
+  holds it, and the outermost one wins. Stale overrides and entries on or below an unresolved
+  instance are ignored, and hides do not change evaluation. `parameter_value(chain, id)` and
+  `dimension_value(chain, shape, index)` give the value inside an instance chain, for the
+  scene.
 - `cmd::Command` — one parsed text command (a variant with one struct per command).
   `cmd::Session` executes it and returns an `Outcome` (`ok`, `message`, `quit`,
   `confirmation_needed`). It also keeps `base_directory()`, the folder of the model file,

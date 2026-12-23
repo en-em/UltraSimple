@@ -49,7 +49,7 @@ Only the box can be created from text commands so far.
   symbolic model. The copy may differ from the original because of overrides.
 - The container may override **parameters and shape dimensions** of the contained model, at
   any depth, with **expressions**, and selectively hide shapes at any depth (D53, D55). The
-  storage is built (PR 71); evaluation and the commands are **Planned**.
+  storage (PR 71) and the evaluation (PR 76) are built; the commands are **Planned**.
 - Overrides and hides affect only the copy inside the container, never the file on disk.
 - Only values whose expressions are **pure numbers** in the file that defines them may be
   overridden: a parameter, or a shape dimension such as `foot.width` (D5, D55). The override
