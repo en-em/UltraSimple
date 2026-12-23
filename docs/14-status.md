@@ -1,0 +1,25 @@
+## 14. Status
+
+- Milestones 1–6 and 6a are complete. Milestone 7 is in progress: submodels can be added with
+  `sub`, are stored in the file, listed, deleted with their coordinate system, checked at
+  load (unresolved ones are kept and reported), and survive undo, redo, save and load
+  (PR 29, PR 31). Expressions can read parameters and box dimensions through submodels to
+  any depth (PR 65). The MIT license is in place (PR 15).
+- A model can be created, edited with text commands (boxes, coordinate systems, parameters,
+  color, opacity, text attributes and submodels), undone, saved, loaded and evaluated from the
+  command line.
+- Designed on 14 Dec 2026: nested references (D52, built in PR 65), override and hide
+  commands (D53) and evaluation over an expanded graph (D54, built only as far as nested
+  reads need). D30 was redone because cycles can span models.
+- Designed on 22 Dec 2026: overrides and hides at any depth and on shape dimensions, with the
+  outermost override winning (D55, which supersedes D17), and `set` on a name inside a
+  submodel resolved in the model it leads to, with a workspace of open models (D56). Built in
+  PR 71: the storage of overrides and hides as paths of ids, with load warnings for stale
+  entries found through the chain of child files.
+- Next, in milestone 7 ([#16](https://github.com/en-em/UltraSimple/issues/16)): the expanded
+  graph over every instance and every override path with cross-model cycle messages
+  ([#68](https://github.com/en-em/UltraSimple/issues/68)), then the `set!`, `unset!`,
+  `hide` and `show` commands ([#69](https://github.com/en-em/UltraSimple/issues/69)); `set`
+  inside a submodel needs the workspace of D56
+  ([#74](https://github.com/en-em/UltraSimple/issues/74)). Attributes on
+  submodels, changing a path and the reload prompt still need design.

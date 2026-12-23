@@ -1,0 +1,37 @@
+## 17. Known limitations
+
+- A model that already fails to evaluate (for example a hand-edited file) rejects every
+  edit, because each edit re-evaluates the whole model.
+- Dependents of a deleted entity are found by searching stored expressions for its
+  `@<uuid>` reference.
+- Color and opacity are validated both in the command parser and in `cmd/appearance`; the
+  parser should call the shared helpers.
+- `Document::resolve_qualified` is a leftover and will be removed.
+- Entities skipped on load are lost if the file is saved over (`edit` and `run` warn).
+- The atomic save falls back to remove-then-rename where the platform will not rename over
+  an existing file.
+- `edit` has no line editing or history; it reads plain lines.
+- A number converted to an attribute value keeps the JSON library's text form, so `1e3` in a
+  file becomes `1000.0`.
+- Only the model and its shapes carry attributes; coordinate systems, parameters and submodels
+  do not.
+- A model attribute whose name contains a dot, which only a hand-edited file can hold, loads
+  but cannot be edited with `attr` or `unattr`, because `a.b` names attribute `b` of shape
+  `a`.
+- `json_format.cpp` is the only code that touches nlohmann-json for model files; the config
+  reader in `cmd/config.cpp` also uses it.
+- Submodels can be read from in expressions (PR 65), and overrides and hides are stored and
+  checked for staleness on load (PR 71), but they are not evaluated and no command sets them
+  yet (D53 to D55 are designed; #68 and #69).
+- The evaluator keeps its own copy of the table of shape field names; `core/dimension_fields.hpp`
+  holds the shared one, and #68 switches the evaluator over.
+- `set` on a name inside a submodel (D56, [#74](https://github.com/en-em/UltraSimple/issues/74))
+  is not built: it needs the workspace of open models, and only the current model can be
+  edited today.
+- Child files are re-read on every `list` and on every edit that adds an expression referring
+  to a submodel; there is no cache.
+- `list` can still show an identity for a hand-edited reference to an entity that was deleted
+  in a child.
+- A cycle through the container file itself is found by file identity only when that file
+  exists on disk; for a model that was never saved, a differently cased spelling of its own
+  name is not recognised.
