@@ -2,13 +2,20 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "core/dependency_graph.hpp"
+#include "core/dimension_fields.hpp"
+#include "core/pure_expression.hpp"
 #include "core/reference.hpp"
 #include "core/shape.hpp"
+#include "core/submodel.hpp"
 #include "expr/ast.hpp"
 #include "expr/evaluator.hpp"
 #include "expr/parser.hpp"
@@ -39,6 +46,16 @@ std::string rotate_key(const Uuid& system, std::size_t index) {
     return "r:" + system.str() + ":" + std::to_string(index);
 }
 
+// The prefix that the nodes of the instance at the end of `chain` carry; the
+// same text as Scope::prefix below.
+std::string chain_prefix(const InstanceChain& chain) {
+    std::string prefix;
+    for (const Uuid& id : chain) {
+        prefix += "i:" + id.str() + "/";
+    }
+    return prefix;
+}
+
 std::string axis_name(std::size_t index) {
     static constexpr const char* kAxes[] = {"x", "y", "z"};
     return index < 3 ? std::string(kAxes[index]) : std::to_string(index);
@@ -64,43 +81,9 @@ struct Node {
     std::string label;  // human-readable, used only in messages
     expr::ExprPtr ast;
     std::unordered_map<std::string, std::string> references;  // variable text -> node key
-    Scope* scope = nullptr;
+    Scope* scope = nullptr;  // where the expression is read: its own model, or for an
+                             // override the model that holds the override
 };
-
-struct FieldName {
-    const char* name;
-    std::size_t index;
-};
-
-// Field names usable after "shape." in an expression. The layout of the
-// remaining primitives is not specified yet.
-std::optional<std::size_t> field_index(PrimitiveType type, std::string_view field) {
-    static constexpr FieldName kBox[] = {{"width", 0}, {"height", 1}, {"depth", 2}};
-    static constexpr FieldName kPyramid[] = {{"width", 0}, {"depth", 1}, {"height", 2}};
-    static constexpr FieldName kCone[] = {{"radius", 0}, {"height", 1}};
-    static constexpr FieldName kTruncatedCone[] = {
-        {"bottom_radius", 0}, {"top_radius", 1}, {"height", 2}};
-    static constexpr FieldName kSphere[] = {{"radius", 0}};
-
-    const auto search = [&field](const auto& table) -> std::optional<std::size_t> {
-        for (const auto& entry : table) {
-            if (field == entry.name) {
-                return entry.index;
-            }
-        }
-        return std::nullopt;
-    };
-
-    switch (type) {
-        case PrimitiveType::Box: return search(kBox);
-        case PrimitiveType::Pyramid: return search(kPyramid);
-        case PrimitiveType::Cone: return search(kCone);
-        case PrimitiveType::TruncatedCone: return search(kTruncatedCone);
-        case PrimitiveType::Sphere: return search(kSphere);
-        case PrimitiveType::TruncatedPyramid: return std::nullopt;
-    }
-    return std::nullopt;
-}
 
 EvaluationProblem unknown(std::string message) {
     return {expr::ErrorKind::UnknownIdentifier, std::move(message)};
@@ -157,8 +140,60 @@ std::optional<EvaluationProblem> find_candidates(const Document& document,
     return unknown("no entity with identity matches this reference");
 }
 
-// Builds the nodes of the model and of the submodel instances its expressions
-// read from, and finds what each expression refers to.
+// The node an override or hide target leads to.
+struct TargetNode {
+    Scope* scope = nullptr;  // the instance that holds the node
+    std::string key;         // the node's key inside that instance
+};
+
+// Follows an override target from `start`, the scope of the instance the
+// override is stored in, through the instances it passes through to a parameter
+// or to a dimension of a shape. Nothing is returned when the target no longer
+// fits: an instance on the way is gone or cannot be loaded, the parameter or
+// shape is gone, the shape has no such field, or the value is no longer a plain
+// number in the file that defines it (D5, D55). The same rules as the stale
+// check that runs on the files when a model is loaded.
+std::optional<TargetNode> locate_target(Scope& start, const Reference& target) {
+    const bool field = is_field_path(target);
+    if (!field && !is_entity_path(target)) {
+        return std::nullopt;
+    }
+    const auto& segments = target.segments();
+    const std::size_t instances = field ? segments.size() - 2 : segments.size() - 1;
+
+    Scope* scope = &start;
+    for (std::size_t i = 0; i < instances; ++i) {
+        const auto next = scope->children.find(segments[i].id);
+        if (next == scope->children.end()) {
+            return std::nullopt;
+        }
+        scope = next->second;
+    }
+
+    const Uuid& id = segments[instances].id;
+    const Document& document = *scope->document;
+    if (!field) {
+        const Parameter* parameter = document.parameter(id);
+        if (parameter == nullptr || !is_pure_expression(parameter->source())) {
+            return std::nullopt;
+        }
+        return TargetNode{scope, parameter_key(id)};
+    }
+
+    const Shape* shape = document.shape(id);
+    if (shape == nullptr) {
+        return std::nullopt;
+    }
+    const auto index = dimension_field_index(shape->type(), target.last().name);
+    if (!index.has_value() || *index >= shape->dimensions().size() ||
+        !is_pure_expression(shape->dimensions()[*index])) {
+        return std::nullopt;
+    }
+    return TargetNode{scope, dimension_key(id, *index)};
+}
+
+// Builds the nodes of the model and of every submodel instance below it, applies
+// the overrides, and finds what each expression refers to.
 class Expansion {
 public:
     Expansion(Document& root, ChildSource* source, EvaluationReport& report) : report_(report) {
@@ -173,6 +208,11 @@ public:
 
     void build() {
         add_scope_nodes(*root_);
+        expand_instances(*root_);
+        if (!report_.ok()) {
+            return;
+        }
+        apply_overrides();
         if (!report_.ok()) {
             return;
         }
@@ -232,6 +272,68 @@ private:
                 add_node(scope, rotate_key(id, i),
                          "coordinate system '" + system->name() + "' rotate " + axis_name(i),
                          system->rotate()[i]);
+            }
+        }
+    }
+
+    // Loads every submodel instance of `scope` that can be loaded, and theirs in
+    // turn. An instance that cannot be loaded is left out; it is reported only
+    // if an expression reads from it.
+    void expand_instances(Scope& scope) {
+        for (const Uuid& id : scope.document->submodel_ids()) {
+            const Submodel* instance = scope.document->submodel(id);
+            if (instance == nullptr) {
+                continue;
+            }
+            std::string reason;
+            (void)child_of(scope, id, *instance, reason);
+        }
+    }
+
+    // Replaces the expression of every override target by the override. The
+    // scopes are in the order they were created, so a model comes before the
+    // models below it, and the first override of a node is the outermost one,
+    // which wins (D55).
+    void apply_overrides() {
+        std::unordered_map<std::string, std::size_t> index_of;
+        for (std::size_t i = 0; i < nodes_.size(); ++i) {
+            index_of.emplace(nodes_[i].key, i);
+        }
+        std::unordered_set<std::string> taken;
+
+        for (const auto& holder : scopes_) {
+            Scope& container = *holder;
+            for (const Uuid& id : container.document->submodel_ids()) {
+                const Submodel* instance = container.document->submodel(id);
+                const auto child = container.children.find(id);
+                if (instance == nullptr || child == container.children.end()) {
+                    continue;  // not loaded: its overrides are kept but do nothing
+                }
+                for (const SubmodelOverride& change : instance->overrides()) {
+                    const std::optional<TargetNode> target =
+                        locate_target(*child->second, change.target);
+                    if (!target.has_value()) {
+                        continue;
+                    }
+                    const std::string key = target->scope->prefix + target->key;
+                    if (!taken.insert(key).second) {
+                        continue;  // an outer model overrides this value already
+                    }
+                    const auto found = index_of.find(key);
+                    if (found == index_of.end()) {
+                        continue;
+                    }
+                    Node& node = nodes_[found->second];
+                    try {
+                        node.ast = expr::parse(change.expression);
+                    } catch (const expr::Error& error) {
+                        report_.problems.push_back(
+                            {error.kind(), node.label + " (override): " + error.what()});
+                        continue;
+                    }
+                    node.scope = &container;
+                    node.label += " (override)";
+                }
             }
         }
     }
@@ -296,6 +398,7 @@ private:
         scopes_.push_back(std::move(child));
         scope.children.emplace(id, raw);
         add_scope_nodes(*raw);
+        expand_instances(*raw);
         return raw;
     }
 
@@ -342,7 +445,7 @@ private:
                                "' is not supported");
             }
             const std::string field = path_text(rest);
-            const auto index = field_index(shape->type(), field);
+            const auto index = dimension_field_index(shape->type(), field);
             if (!index.has_value() || *index >= shape->dimensions().size()) {
                 return unknown("'" + head + "' has no field '" + field + "'");
             }
@@ -456,6 +559,19 @@ std::optional<double> ModelEvaluator::parameter_value(const Uuid& id) const {
 std::optional<double> ModelEvaluator::dimension_value(const Uuid& shape,
                                                       std::size_t index) const {
     const auto it = values_.find(dimension_key(shape, index));
+    return it == values_.end() ? std::nullopt : std::optional<double>{it->second};
+}
+
+std::optional<double> ModelEvaluator::parameter_value(const InstanceChain& chain,
+                                                      const Uuid& id) const {
+    const auto it = values_.find(chain_prefix(chain) + parameter_key(id));
+    return it == values_.end() ? std::nullopt : std::optional<double>{it->second};
+}
+
+std::optional<double> ModelEvaluator::dimension_value(const InstanceChain& chain,
+                                                      const Uuid& shape,
+                                                      std::size_t index) const {
+    const auto it = values_.find(chain_prefix(chain) + dimension_key(shape, index));
     return it == values_.end() ? std::nullopt : std::optional<double>{it->second};
 }
 

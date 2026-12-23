@@ -20,11 +20,14 @@
   `a`.
 - `json_format.cpp` is the only code that touches nlohmann-json for model files; the config
   reader in `cmd/config.cpp` also uses it.
-- Submodels can be read from in expressions (PR 65), and overrides and hides are stored and
-  checked for staleness on load (PR 71), but they are not evaluated and no command sets them
-  yet (D53 to D55 are designed; #68 and #69).
-- The evaluator keeps its own copy of the table of shape field names; `core/dimension_fields.hpp`
-  holds the shared one, and #68 switches the evaluator over.
+- Submodels can be read from in expressions (PR 65), overrides and hides are stored and
+  checked for staleness on load (PR 71), and overrides are evaluated (PR 76), but no command
+  sets them yet (D53 to D55 are designed; #69).
+- The rules for a stale override exist twice: `find_stale` works on file data for the load
+  warnings, and the evaluator applies the same rules to documents. They should be kept in
+  step, or unified.
+- Evaluating a model loads every submodel file it includes, to any depth, not only those that
+  expressions read; with many instances an edit does more work (see also the next item).
 - `set` on a name inside a submodel (D56, [#74](https://github.com/en-em/UltraSimple/issues/74))
   is not built: it needs the workspace of open models, and only the current model can be
   edited today.
