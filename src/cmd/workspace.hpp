@@ -1,0 +1,118 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/child_source.hpp"
+#include "core/document.hpp"
+#include "io/file_data.hpp"
+
+namespace ultrasimple::cmd {
+
+// Identifies an open model inside one Workspace. Stable while the workspace
+// lives: models are never closed in this version.
+using ModelId = std::size_t;
+
+// The outcome of writing one model.
+struct SaveResult {
+    ModelId model{0};
+    std::filesystem::path file;
+    std::string error;  // empty if the file was written
+
+    [[nodiscard]] bool ok() const noexcept { return error.empty(); }
+};
+
+// The models that are open at the same time (D56): for each one its document,
+// its last loaded or saved state, and a revision number that grows with every
+// change. A model is found by file identity, so the same file reached by two
+// paths is one entry (D51).
+//
+// The workspace is also the place where unsaved edits are seen: the child
+// sources it hands out return an open model from memory and read from disk only
+// the models that are not open. Whatever shows a model (a session, later a
+// window or the scene) watches its revision to learn that it changed.
+//
+// Not copyable and not movable: child sources keep a pointer to it, so it must
+// outlive them.
+class Workspace {
+public:
+    Workspace() = default;
+    Workspace(const Workspace&) = delete;
+    Workspace& operator=(const Workspace&) = delete;
+
+    // Opens the model in `file`, or returns the entry that is already open for
+    // that file. Throws std::exception if it cannot be read or is not a valid
+    // model.
+    ModelId open(const std::filesystem::path& file);
+
+    // Adds a model that was built in memory. `file` is where save() writes; it
+    // may be empty, and then the model cannot be saved.
+    ModelId adopt(core::Document document, const std::filesystem::path& file);
+
+    // The entry for `file`, if one is open.
+    [[nodiscard]] std::optional<ModelId> find(const std::filesystem::path& file) const;
+
+    [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
+
+    // The document stays at the same address for as long as the workspace lives,
+    // also after replace().
+    [[nodiscard]] core::Document& document(ModelId id);
+    [[nodiscard]] const core::Document& document(ModelId id) const;
+    [[nodiscard]] std::shared_ptr<core::Document> shared_document(ModelId id) const;
+
+    // The absolute path of the model's file; empty if it has none.
+    [[nodiscard]] const std::filesystem::path& file(ModelId id) const;
+
+    // Problems found when the model was loaded, which did not stop loading.
+    [[nodiscard]] const std::vector<std::string>& load_warnings(ModelId id) const;
+
+    // Grows by one with every touch() and replace(). Zero for a model that has
+    // not changed since it was opened.
+    [[nodiscard]] std::uint64_t revision(ModelId id) const;
+
+    // True if the model differs from what was last loaded or saved.
+    [[nodiscard]] bool dirty(ModelId id) const;
+    [[nodiscard]] std::vector<ModelId> dirty_models() const;
+
+    // Call after changing a model through document(): it raises the revision.
+    void touch(ModelId id);
+
+    // Sets the model back to `data` (for undo and redo) and raises the revision.
+    // Throws std::exception, leaving the model unchanged, if `data` is invalid.
+    void replace(ModelId id, const io::FileData& data);
+
+    // Writes the model to its file; never throws. A model without a file gives an
+    // error result.
+    SaveResult save(ModelId id);
+
+    // Writes every model that differs from its saved state. A failure does not
+    // stop the others; each one has its own result.
+    std::vector<SaveResult> save_dirty();
+
+    // A source for the children of the model `id`: the files behind its
+    // submodels, relative to the folder of its file (D50), with open models served
+    // from memory. Null if the model has no file. It must not outlive the
+    // workspace.
+    [[nodiscard]] std::shared_ptr<core::ChildSource> child_source(ModelId id);
+
+private:
+    struct Entry {
+        std::filesystem::path file;
+        std::shared_ptr<core::Document> document;
+        std::vector<std::string> warnings;
+        io::FileData saved;
+        std::uint64_t revision{0};
+    };
+
+    [[nodiscard]] Entry& entry(ModelId id);
+    [[nodiscard]] const Entry& entry(ModelId id) const;
+
+    std::vector<Entry> entries_;
+};
+
+}  // namespace ultrasimple::cmd
