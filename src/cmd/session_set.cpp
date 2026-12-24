@@ -78,7 +78,61 @@ std::size_t count_instances(const core::Document& document, core::ChildSource* c
     return count;
 }
 
+// The overrides and hides, in every open model, that no longer fit the files
+// below them (D53).
+struct StaleCount {
+    std::size_t overrides{0};
+    std::size_t hides{0};
+};
+
+StaleCount count_stale(Workspace& workspace) {
+    StaleCount total;
+    for (ModelId id = 0; id < workspace.size(); ++id) {
+        if (workspace.file(id).empty()) {
+            continue;
+        }
+        try {
+            for (const StaleEntry& entry :
+                 find_stale(workspace.document(id), workspace.file(id), &workspace)) {
+                (entry.is_hide ? total.hides : total.overrides) += 1;
+            }
+        } catch (const std::exception&) {
+            continue;
+        }
+    }
+    return total;
+}
+
+// "; 2 overrides became stale (kept, not applied)", or nothing if the edit made
+// none stale.
+std::string became_stale(const StaleCount& before, const StaleCount& after) {
+    const std::size_t overrides =
+        after.overrides > before.overrides ? after.overrides - before.overrides : 0;
+    const std::size_t hides = after.hides > before.hides ? after.hides - before.hides : 0;
+    std::vector<std::string> parts;
+    if (overrides > 0) {
+        parts.push_back(std::to_string(overrides) + (overrides == 1 ? " override" : " overrides"));
+    }
+    if (hides > 0) {
+        parts.push_back(std::to_string(hides) + (hides == 1 ? " hide" : " hides"));
+    }
+    if (parts.empty()) {
+        return {};
+    }
+    return "; " + joined(parts, " and ") + " became stale (kept, not applied)";
+}
+
 }  // namespace
+
+std::vector<std::string> Session::unsaved_files() const {
+    std::vector<std::string> names;
+    for (const ModelId id : workspace_->dirty_models()) {
+        if (!workspace_->file(id).empty()) {
+            names.push_back(workspace_->file(id).filename().string());
+        }
+    }
+    return names;
+}
 
 // "set a.b.c.name.field = value": the path is split at the last submodel it
 // passes through, and the command is carried out in the model that submodel
@@ -111,7 +165,8 @@ Outcome Session::run(const SetCommand& command) {
             if (instance == nullptr) {
                 break;
             }
-            const std::string problem = submodel_problem(container_file, instance->path());
+            const std::string problem =
+                submodel_problem(container_file, instance->path(), workspace_.get());
             if (!problem.empty()) {
                 throw EditError("submodel '" + segments[next] + "' is unresolved (" + problem +
                                 "), so nothing inside it can be set");
@@ -133,6 +188,7 @@ Outcome Session::run(const SetCommand& command) {
         const std::shared_ptr<core::ChildSource> target_children =
             workspace_->child_source(target_id);
 
+        const StaleCount stale_before = count_stale(*workspace_);
         before = io::snapshot(target);
         applied = true;
         try {
@@ -160,6 +216,8 @@ Outcome Session::run(const SetCommand& command) {
             }
         }
 
+        const StaleCount stale_after = count_stale(*workspace_);
+
         applied = false;
         Workspace::HistoryEntry step;
         step.push_back({target_id, std::move(before)});
@@ -174,7 +232,7 @@ Outcome Session::run(const SetCommand& command) {
         }
         return Outcome::success(label + " changed; used " +
                                 (used == 1 ? std::string("once") : std::to_string(used) + " times") +
-                                " in this model");
+                                " in this model" + became_stale(stale_before, stale_after));
     } catch (const std::exception& error) {
         if (applied) {
             workspace_->replace(target_id, before);

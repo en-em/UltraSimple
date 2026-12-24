@@ -78,8 +78,15 @@ public:
     // Parses and executes one line. A blank line or comment succeeds silently.
     Outcome execute_line(std::string_view line);
 
-    // True if the model differs from what was last loaded or saved.
+    // True if any open model differs from what was last loaded or saved. A
+    // command can change a model other than the current one (set inside a
+    // submodel).
     [[nodiscard]] bool dirty() const;
+
+    // The names of the files of the open models that have unsaved changes, in
+    // the order they were opened. A model without a file is not listed.
+    [[nodiscard]] std::vector<std::string> unsaved_files() const;
+
     [[nodiscard]] bool can_undo() const noexcept { return workspace_->can_undo(); }
     [[nodiscard]] bool can_redo() const noexcept { return workspace_->can_redo(); }
 
@@ -101,8 +108,9 @@ public:
     [[nodiscard]] core::ChildSource* child_source() const noexcept { return children_.get(); }
 
     // The submodels whose files cannot be used right now, with the reason. The
-    // files are read each time, so the answer follows changes on disk. Empty
-    // when the session has no file.
+    // files are read each time, so the answer follows changes on disk, and a
+    // model that is open follows its unsaved edits. Empty when the session has
+    // no file.
     [[nodiscard]] std::vector<UnresolvedSubmodel> unresolved_submodels() const;
 
 private:

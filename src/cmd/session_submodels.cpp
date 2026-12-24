@@ -53,7 +53,7 @@ std::vector<UnresolvedSubmodel> Session::unresolved_submodels() const {
     if (base_directory_.empty() || document_->submodel_count() == 0) {
         return {};
     }
-    return find_unresolved(*document_, base_directory_ / file_.filename());
+    return find_unresolved(*document_, base_directory_ / file_.filename(), workspace_.get());
 }
 
 void Session::reject_new_references_to_unresolved(const io::FileData& before) const {
@@ -94,7 +94,7 @@ Outcome Session::run(const SubCommand& command) {
         const std::string stored_path =
             normalize_submodel_path(command.path.value_or(command.name + ".usm"));
         const std::string problem =
-            submodel_problem(base_directory_ / file_.filename(), stored_path);
+            submodel_problem(base_directory_ / file_.filename(), stored_path, workspace_.get());
         if (!problem.empty()) {
             throw SubmodelError(stored_path + ": " + problem);
         }

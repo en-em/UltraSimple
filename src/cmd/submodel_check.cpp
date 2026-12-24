@@ -1,6 +1,7 @@
 #include "cmd/submodel_check.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <system_error>
@@ -8,6 +9,7 @@
 
 #include "cmd/file_child_source.hpp"
 #include "cmd/submodel_path.hpp"
+#include "cmd/workspace.hpp"
 #include "core/dimension_fields.hpp"
 #include "core/evaluator.hpp"
 #include "core/pure_expression.hpp"
@@ -48,8 +50,14 @@ std::string joined(const std::vector<std::string>& items, const std::string& sep
     return result;
 }
 
-// Reads a model file as plain data. Throws ChildProblem with the reason.
-io::FileData read_model(const std::filesystem::path& file) {
+// Reads a model as plain data: from memory if it is open in `workspace`,
+// otherwise from the file. Throws ChildProblem with the reason.
+io::FileData read_model(const std::filesystem::path& file, Workspace* workspace) {
+    if (workspace != nullptr) {
+        if (const std::optional<ModelId> open = workspace->find(file)) {
+            return io::snapshot(workspace->document(*open));
+        }
+    }
     std::error_code error;
     if (!std::filesystem::exists(file, error)) {
         throw ChildProblem("file not found");
@@ -78,7 +86,8 @@ bool on_stack(const std::vector<std::filesystem::path>& stack,
 // throws if one of them leads back to a file already on `stack`. `chain` holds
 // the file names along the way, for the message.
 void check_no_loop(const io::FileData& data, const std::filesystem::path& folder,
-                   std::vector<std::filesystem::path>& stack, std::vector<std::string>& chain) {
+                   std::vector<std::filesystem::path>& stack, std::vector<std::string>& chain,
+                   Workspace* workspace) {
     if (stack.size() > kMaxDepth) {
         throw ChildProblem("submodels are nested more than " + std::to_string(kMaxDepth) +
                            " levels deep");
@@ -92,13 +101,13 @@ void check_no_loop(const io::FileData& data, const std::filesystem::path& folder
         }
         std::optional<io::FileData> next;
         try {
-            next = read_model(child);
+            next = read_model(child, workspace);
         } catch (const ChildProblem&) {
             next.reset();
         }
         if (next.has_value()) {
             stack.push_back(child);
-            check_no_loop(*next, child.parent_path(), stack, chain);
+            check_no_loop(*next, child.parent_path(), stack, chain, workspace);
             stack.pop_back();
         }
         chain.pop_back();
@@ -123,7 +132,7 @@ struct Verdict {
 // segments before that are instances to pass through, each in the file of the
 // one before.
 Verdict check_target(io::FileData data, std::filesystem::path file,
-                     const core::Reference& target, bool is_hide) {
+                     const core::Reference& target, bool is_hide, Workspace* workspace) {
     const auto& segments = target.segments();
     const bool field = !is_hide && !target.last().is_identity();
     const std::size_t instance_count = field ? segments.size() - 2 : segments.size() - 1;
@@ -138,7 +147,7 @@ Verdict check_target(io::FileData data, std::filesystem::path file,
         const std::filesystem::path next =
             canonical_or_normal(resolve_submodel_path(file.parent_path(), found->path));
         try {
-            data = read_model(next);
+            data = read_model(next, workspace);
         } catch (const ChildProblem&) {
             return {false, {}};
         }
@@ -203,7 +212,7 @@ bool same_file(const std::filesystem::path& a, const std::filesystem::path& b) {
 }
 
 std::string submodel_problem(const std::filesystem::path& container,
-                             const std::string& stored_path) {
+                             const std::string& stored_path, Workspace* workspace) {
     try {
         const std::filesystem::path self = canonical_or_normal(container);
         const std::filesystem::path file =
@@ -212,18 +221,23 @@ std::string submodel_problem(const std::filesystem::path& container,
             throw ChildProblem("a model cannot include itself");
         }
 
-        const io::FileData data = read_model(file);
+        const io::FileData data = read_model(file, workspace);
 
         // The loop check comes first: evaluating the child may load its own
         // submodels, which would not end if the files include each other.
         std::vector<std::filesystem::path> stack{self, file};
         std::vector<std::string> chain{self.filename().string(), file.filename().string()};
-        check_no_loop(data, file.parent_path(), stack, chain);
+        check_no_loop(data, file.parent_path(), stack, chain, workspace);
 
         try {
             io::LoadResult child = io::build_document(data);
-            FileChildSource children(file);
-            core::ModelEvaluator evaluator(child.document, &children);
+            std::shared_ptr<core::ChildSource> children;
+            if (workspace != nullptr) {
+                children = workspace->child_source_for(file);
+            } else {
+                children = std::make_shared<FileChildSource>(file);
+            }
+            core::ModelEvaluator evaluator(child.document, children.get());
             const core::EvaluationReport report = evaluator.evaluate();
             if (!report.ok()) {
                 throw ChildProblem("does not evaluate: " + report.problems.front().message);
@@ -240,11 +254,12 @@ std::string submodel_problem(const std::filesystem::path& container,
 }
 
 std::vector<UnresolvedSubmodel> find_unresolved(const core::Document& document,
-                                                const std::filesystem::path& container) {
+                                                const std::filesystem::path& container,
+                                                Workspace* workspace) {
     std::vector<UnresolvedSubmodel> result;
     for (const core::Uuid& id : document.submodel_ids()) {
         const core::Submodel* instance = document.submodel(id);
-        std::string reason = submodel_problem(container, instance->path());
+        std::string reason = submodel_problem(container, instance->path(), workspace);
         if (!reason.empty()) {
             result.push_back({id, instance->name(), instance->path(), std::move(reason)});
         }
@@ -253,7 +268,8 @@ std::vector<UnresolvedSubmodel> find_unresolved(const core::Document& document,
 }
 
 std::vector<StaleEntry> find_stale(const core::Document& document,
-                                   const std::filesystem::path& container) {
+                                   const std::filesystem::path& container,
+                                   Workspace* workspace) {
     std::vector<StaleEntry> result;
     for (const core::Uuid& id : document.submodel_ids()) {
         const core::Submodel* instance = document.submodel(id);
@@ -263,15 +279,15 @@ std::vector<StaleEntry> find_stale(const core::Document& document,
         try {
             const std::filesystem::path file = canonical_or_normal(
                 resolve_submodel_path(container.parent_path(), instance->path()));
-            const io::FileData data = read_model(file);
+            const io::FileData data = read_model(file, workspace);
             for (const core::SubmodelOverride& change : instance->overrides()) {
-                const Verdict verdict = check_target(data, file, change.target, false);
+                const Verdict verdict = check_target(data, file, change.target, false, workspace);
                 if (verdict.readable && !verdict.reason.empty()) {
                     result.push_back({id, instance->name(), false, change.name, verdict.reason});
                 }
             }
             for (const core::SubmodelHide& hide : instance->hides()) {
-                const Verdict verdict = check_target(data, file, hide.target, true);
+                const Verdict verdict = check_target(data, file, hide.target, true, workspace);
                 if (verdict.readable && !verdict.reason.empty()) {
                     result.push_back({id, instance->name(), true, hide.name, verdict.reason});
                 }

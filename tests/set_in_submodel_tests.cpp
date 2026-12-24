@@ -1,8 +1,14 @@
 #include <filesystem>
+#include <initializer_list>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
+#include "app/edit_shell.hpp"
 #include "cmd/session.hpp"
+#include "core/document.hpp"
+#include "core/reference.hpp"
 #include "test_framework.hpp"
 
 using namespace ultrasimple;
@@ -47,6 +53,15 @@ struct TempDir {
         std::filesystem::remove_all(path, error);
     }
 };
+
+// A target made of the ids of instances and an entity.
+core::Reference ids_path(std::initializer_list<core::Uuid> ids) {
+    std::vector<core::Reference::Segment> segments;
+    for (const core::Uuid& id : ids) {
+        segments.push_back(core::Reference::Segment::make_identity(id));
+    }
+    return core::Reference::from_segments(std::move(segments));
+}
 
 // baz.usm: h = 3, d = h * 2 and a box b.
 void make_baz(const std::filesystem::path& dir) {
@@ -269,4 +284,68 @@ TEST(a_target_in_the_current_model_still_works_as_before) {
     ok(session, "set top.width = w + 1");
     CHECK(contains(ok(session, "list").message, "w = 4  ->  4"));
     CHECK(contains(ok(session, "list").message, "size=(w + 1, 1, 1)"));
+}
+
+TEST(an_edit_that_makes_an_overridden_value_impure_reports_the_stale_override) {
+    TempDir dir("ultrasimple_setsub_stale");
+    core::Uuid k;
+    core::Uuid inner_instance;
+    {
+        Session inner(core::Document(), dir.path / "inner.usm");
+        ok(inner, "param k = 3");
+        ok(inner, "param w = 2");
+        ok(inner, "save");
+        k = *inner.document().resolve("k");
+    }
+    {
+        Session mid(core::Document(), dir.path / "mid.usm");
+        ok(mid, "sub inner");
+        ok(mid, "save");
+        inner_instance = *mid.document().resolve("inner");
+    }
+    core::Document top;
+    const core::Uuid system = top.coordinate_system_ids().front();
+    const core::Uuid mid_id = top.add_submodel("mid", "mid.usm", system);
+    top.submodel(mid_id)->set_override(ids_path({inner_instance, k}), "inner.k", "5");
+    Session session(std::move(top), dir.path / "top.usm");
+    ok(session, "save");
+
+    const Outcome outcome = ok(session, "set mid.inner.k = w");
+    CHECK(contains(outcome.message, "inner.usm changed"));
+    CHECK(contains(outcome.message, "1 override became stale"));
+}
+
+TEST(unsaved_files_names_every_changed_model) {
+    TempDir dir("ultrasimple_setsub_unsaved_files");
+    make_baz(dir.path);
+    make_mid(dir.path);
+    Session session = make_main(dir.path);
+    CHECK(session.unsaved_files().empty());
+
+    ok(session, "set mid.baz.h = 10");
+    const std::vector<std::string> files = session.unsaved_files();
+    CHECK(files.size() == 1);
+    if (files.size() == 1) {
+        CHECK(files.front() == "baz.usm");
+    }
+}
+
+TEST(quit_warns_once_and_lists_the_unsaved_files) {
+    TempDir dir("ultrasimple_setsub_quit");
+    make_baz(dir.path);
+    make_mid(dir.path);
+    Session session = make_main(dir.path);
+    app::EditShell shell(session);
+
+    CHECK(shell.submit("set mid.baz.h = 10").changed);
+    const app::EditShell::Result warning = shell.submit("quit");
+    CHECK(!warning.quit);
+    bool listed = false;
+    for (const app::EditShell::Line& line : warning.lines) {
+        if (contains(line.text, "unsaved changes") && contains(line.text, "baz.usm")) {
+            listed = true;
+        }
+    }
+    CHECK(listed);
+    CHECK(shell.submit("quit").quit);
 }

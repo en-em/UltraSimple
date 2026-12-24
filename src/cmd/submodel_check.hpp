@@ -9,6 +9,8 @@
 
 namespace ultrasimple::cmd {
 
+class Workspace;
+
 // True if both paths name the same file. Case, symbolic links and ".." parts do
 // not matter when the files exist (they are compared by file identity). A path
 // that does not exist is compared by its normalised text.
@@ -23,8 +25,12 @@ namespace ultrasimple::cmd {
 // more than 32 levels deep is refused with a message that says so. A file
 // further down the chain that cannot be read ends that branch: it is not a
 // problem of this submodel.
+//
+// With a `workspace`, a model that is open in it is taken as it is in memory,
+// unsaved edits included, and read from disk only if it is not open (D56).
 [[nodiscard]] std::string submodel_problem(const std::filesystem::path& container,
-                                           const std::string& stored_path);
+                                           const std::string& stored_path,
+                                           Workspace* workspace = nullptr);
 
 struct UnresolvedSubmodel {
     core::Uuid id;
@@ -35,7 +41,8 @@ struct UnresolvedSubmodel {
 
 // The submodels of `document` whose files cannot be used (see submodel_problem).
 [[nodiscard]] std::vector<UnresolvedSubmodel> find_unresolved(
-    const core::Document& document, const std::filesystem::path& container);
+    const core::Document& document, const std::filesystem::path& container,
+    Workspace* workspace = nullptr);
 
 // An override or a hide that no longer fits the files below it (D53): the
 // parameter or shape it names was deleted, a submodel on its way was deleted,
@@ -54,7 +61,9 @@ struct StaleEntry {
 // goes through several instances. `container` is the absolute path of the file
 // that holds `document`. A submodel, or a file further down the chain, that
 // cannot be read is skipped: that is an unresolved submodel, not a stale entry.
+// Models open in `workspace` are taken from memory, as for submodel_problem.
 [[nodiscard]] std::vector<StaleEntry> find_stale(const core::Document& document,
-                                                 const std::filesystem::path& container);
+                                                 const std::filesystem::path& container,
+                                                 Workspace* workspace = nullptr);
 
 }  // namespace ultrasimple::cmd
