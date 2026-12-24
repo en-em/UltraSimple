@@ -21,8 +21,13 @@
   on parameters and dimensions at any depth with the outermost winning, ignores stale
   overrides and entries on unresolved instances, reports cycles across models with names, and
   gives values inside an instance chain.
+- Built in PR 78 and PR 79 ([#74](https://github.com/en-em/UltraSimple/issues/74), D56): the
+  workspace of open models, with one history and the session on it (PR 78); `set` with a path
+  through submodels, which edits the model the path leads to and checks that it and the
+  current model still evaluate, with `save` writing every changed model, `quit` naming the
+  unsaved files, child checks that see unsaved edits, and a count of overrides that became
+  stale (PR 79).
 - Next, in milestone 7 ([#16](https://github.com/en-em/UltraSimple/issues/16)): the `set!`,
-  `unset!`, `hide` and `show` commands ([#69](https://github.com/en-em/UltraSimple/issues/69));
-  `set` inside a submodel needs the workspace of D56
-  ([#74](https://github.com/en-em/UltraSimple/issues/74)). Attributes on
-  submodels, changing a path and the reload prompt still need design.
+  `unset!`, `hide` and `show` commands ([#69](https://github.com/en-em/UltraSimple/issues/69)),
+  which also give the error of `set` its hint to use `set!`. Attributes on submodels,
+  changing a path and the reload prompt still need design.

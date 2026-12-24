@@ -59,4 +59,4 @@ One file per decision. Do not delete resolved decisions; add a new file and, if 
 | [D53](D053-overrides-and-hides.md) | Overrides and hides | Accepted; storage built (PR 71), evaluation built (PR 76), commands planned |
 | [D54](D054-evaluation-across-models.md) | Evaluation across models | Accepted; built (PR 65 for reads, PR 76 for overrides) |
 | [D55](D055-overrides-and-hides-at-any-depth.md) | Overrides and hides at any depth | Accepted; storage built (PR 71), evaluation built (PR 76), commands planned |
-| [D56](D056-set-resolves-names-in-the-target-model.md) | set resolves names in the target model | Accepted; planned (not built) |
+| [D56](D056-set-resolves-names-in-the-target-model.md) | set resolves names in the target model | Accepted; built (PR 78, PR 79), the `set!` hint waits for #69 |

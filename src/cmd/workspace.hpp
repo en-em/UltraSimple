@@ -113,6 +113,10 @@ public:
     // workspace.
     [[nodiscard]] std::shared_ptr<core::ChildSource> child_source(ModelId id);
 
+    // The same for the model in `container_file`, which need not be open.
+    [[nodiscard]] std::shared_ptr<core::ChildSource> child_source_for(
+        const std::filesystem::path& container_file);
+
     // Adds one undo step. `before` holds the state, before the command, of each
     // model the command changed. The redo steps are dropped.
     void record(HistoryEntry before);

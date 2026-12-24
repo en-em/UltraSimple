@@ -2,8 +2,10 @@
 
 #include <cctype>
 #include <variant>
+#include <vector>
 
 #include "cmd/command_parser.hpp"
+#include "cmd/edit_support.hpp"
 
 namespace ultrasimple::app {
 namespace {
@@ -66,10 +68,14 @@ EditShell::Result EditShell::submit(const std::string& line) {
 
     const bool is_quit = std::holds_alternative<cmd::QuitCommand>(*parsed.command);
     if (is_quit && session_.dirty() && !quit_warned_) {
+        // Name the files when there are some: a command can change a model other
+        // than the one being edited.
+        const std::vector<std::string> files = session_.unsaved_files();
+        const std::string where = files.empty() ? std::string() : " in " + cmd::joined(files, ", ");
         result.lines.push_back(
             {Kind::Output,
-             "You have unsaved changes. Type 'save' to keep them, or 'quit' again to leave "
-             "without saving."});
+             "You have unsaved changes" + where +
+                 ". Type 'save' to keep them, or 'quit' again to leave without saving."});
         quit_warned_ = true;
         return result;
     }

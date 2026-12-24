@@ -369,11 +369,36 @@ TEST(set_needs_a_target_and_a_value) {
     CHECK(contains(error_of("set w ="), "missing expression"));
 }
 
-TEST(set_target_must_be_a_name_or_name_dot_field) {
-    CHECK(contains(error_of("set a.b.c = 1"), "too many parts"));
+TEST(set_target_must_be_names_separated_by_dots) {
     CHECK(contains(error_of("set 1a = 1"), "not a valid name"));
     CHECK(contains(error_of("set a. = 1"), "not a valid name"));
     CHECK(contains(error_of("set .a = 1"), "not a valid name"));
+}
+
+TEST(set_a_name_inside_a_submodel_keeps_the_whole_path) {
+    const SetCommand command = parse_as<SetCommand>("set foo.bar.baz.box1.height = 42");
+    CHECK(command.target == "foo.bar.baz.box1.height");
+    CHECK(std::get<std::string>(command.value) == "42");
+    CHECK(parse_as<SetCommand>("set foo.bar.h = 1").target == "foo.bar.h");
+}
+
+TEST(set_a_vector_field_inside_a_submodel) {
+    const SetCommand command = parse_as<SetCommand>("set foo.bar.box1.position = (1, 2, w)");
+    CHECK(command.target == "foo.bar.box1.position");
+    CHECK((std::get<Vec3>(command.value) == Vec3{"1", "2", "w"}));
+}
+
+TEST(every_part_of_a_path_in_a_set_target_must_be_a_name) {
+    for (const char* line : {"set a..b = 1", "set a.1b.c = 1", "set a.b. = 1", "set a.b.c d = 1",
+                             "set a.b-c.d = 1"}) {
+        CHECK(contains(error_of(line), "not a valid name"));
+    }
+}
+
+TEST(a_path_in_the_value_of_set_is_still_just_an_expression) {
+    const SetCommand command = parse_as<SetCommand>("set w = foo.bar.h * 2");
+    CHECK(command.target == "w");
+    CHECK(std::get<std::string>(command.value) == "foo.bar.h * 2");
 }
 
 // ---- rename, delete, move, use ----
@@ -450,7 +475,7 @@ TEST(errors_name_the_command) {
     CHECK(error_of("box size=(1)").rfind("box:", 0) == 0);
     CHECK(error_of("param w").rfind("param:", 0) == 0);
     CHECK(error_of("cs scale=(1,1,1)").rfind("cs:", 0) == 0);
-    CHECK(error_of("set a.b.c = 1").rfind("set:", 0) == 0);
+    CHECK(error_of("set 1a = 1").rfind("set:", 0) == 0);
 }
 
 TEST(a_script_of_many_lines_parses_line_by_line) {

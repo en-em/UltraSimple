@@ -11,6 +11,7 @@
 #include "cmd/appearance.hpp"
 #include "cmd/attribute_text.hpp"
 #include "cmd/command_parser.hpp"
+#include "cmd/edit_support.hpp"
 #include "cmd/workspace.hpp"
 #include "core/evaluator.hpp"
 #include "core/expression_text.hpp"
@@ -21,12 +22,6 @@
 namespace ultrasimple::cmd {
 namespace {
 
-// A command that cannot be carried out; the message is shown to the user.
-class EditError : public std::runtime_error {
-public:
-    using std::runtime_error::runtime_error;
-};
-
 const std::vector<std::string> kZeros{"0", "0", "0"};
 const std::vector<std::string> kOnes{"1", "1", "1"};
 
@@ -34,17 +29,6 @@ std::string format_number(double value) {
     std::ostringstream stream;
     stream << std::setprecision(12) << value;
     return stream.str();
-}
-
-std::string joined(const std::vector<std::string>& items, const std::string& separator) {
-    std::string result;
-    for (const std::string& item : items) {
-        if (!result.empty()) {
-            result += separator;
-        }
-        result += item;
-    }
-    return result;
 }
 
 // The folder of `file`, as an absolute path; empty if there is no file. The path
@@ -62,23 +46,6 @@ std::filesystem::path directory_of(const std::filesystem::path& file) {
     error.clear();
     const std::filesystem::path full = std::filesystem::weakly_canonical(made_absolute, error);
     return (error ? made_absolute : full).parent_path();
-}
-
-// Expression text as typed -> identity form for storage. Throws EditError for
-// a name that is unknown or ambiguous, or a submodel that cannot be used.
-std::string stored(const core::Document& document, core::ChildSource* children,
-                   const std::string& text) {
-    const core::RewriteResult rewritten = core::to_identity_form(document, text, children);
-    if (!rewritten.complete()) {
-        throw EditError(joined(rewritten.unresolved, "; "));
-    }
-    return rewritten.text;
-}
-
-std::vector<std::string> stored(const core::Document& document, core::ChildSource* children,
-                                const Vec3& values) {
-    return {stored(document, children, values[0]), stored(document, children, values[1]),
-            stored(document, children, values[2])};
 }
 
 std::string shown(const core::Document& document, core::ChildSource* children,
@@ -155,19 +122,6 @@ std::vector<core::Uuid> with_dependents(const core::Document& document, const co
     return result;
 }
 
-std::string kind_label(const core::Document& document, const core::Uuid& id) {
-    if (document.parameter(id) != nullptr) {
-        return "parameter";
-    }
-    if (document.shape(id) != nullptr) {
-        return "shape";
-    }
-    if (document.submodel(id) != nullptr) {
-        return "submodel";
-    }
-    return "coordinate system";
-}
-
 const char* const kHelpText =
     "Commands:\n"
     "  param [name] = expression\n"
@@ -177,6 +131,8 @@ const char* const kHelpText =
     "                                  relative to the folder of this model's file)\n"
     "  set target = expression        (target: param, or name.field)\n"
     "  set name.field = (e1, e2, e3)  (vector fields: size, position, shift, rotate)\n"
+    "  set sub.target = ...           (a name inside a submodel: edits the file of the model\n"
+    "                                  it leads to; names in the value are looked up there)\n"
     "  attr [shape.]key = value       (free text; \"...\" keeps leading or trailing spaces)\n"
     "  unattr [shape.]key             (no shape: an attribute of the model)\n"
     "  rename old new\n"
@@ -237,7 +193,9 @@ Session::Session(core::Document document, std::filesystem::path file, NamePrefix
     current_ = root_coordinate_system();
 }
 
-bool Session::dirty() const { return workspace_->dirty(model_); }
+// True if any open model differs from what was loaded or saved: a command can
+// change a model other than the current one.
+bool Session::dirty() const { return !workspace_->dirty_models().empty(); }
 
 Outcome Session::execute(const Command& command) {
     return std::visit([this](const auto& typed) { return run(typed); }, command);
@@ -380,96 +338,6 @@ Outcome Session::run(const CoordinateSystemCommand& command) {
         system->set_shift(shift);
         system->set_rotate(rotate);
         return "Created coordinate system " + name;
-    });
-}
-
-Outcome Session::run(const SetCommand& command) {
-    return edit([&]() -> std::string {
-        const std::string* scalar = std::get_if<std::string>(&command.value);
-        const Vec3* vector = std::get_if<Vec3>(&command.value);
-        const std::size_t dot = command.target.find('.');
-
-        if (dot == std::string::npos) {
-            const core::Uuid id = document_->resolve_or_throw(command.target);
-            core::Parameter* parameter = document_->parameter(id);
-            if (parameter == nullptr) {
-                throw EditError("'" + command.target + "' is a " + kind_label(*document_, id) +
-                                "; set one of its fields with 'set " + command.target +
-                                ".field = ...'");
-            }
-            if (scalar == nullptr) {
-                throw EditError("a parameter takes a single expression, not three values");
-            }
-            parameter->set_source(stored(*document_, children_.get(), *scalar));
-            return "Set " + command.target;
-        }
-
-        const std::string base = command.target.substr(0, dot);
-        const std::string field = command.target.substr(dot + 1);
-        const core::Uuid id = document_->resolve_or_throw(base);
-
-        const auto need_scalar = [&]() -> const std::string& {
-            if (scalar == nullptr) {
-                throw EditError(field + " takes a single value, not three");
-            }
-            return *scalar;
-        };
-        const auto need_vector = [&]() -> const Vec3& {
-            if (vector == nullptr) {
-                throw EditError(field + " takes three values, for example (1, 2, 3)");
-            }
-            return *vector;
-        };
-
-        if (core::Shape* shape = document_->shape(id)) {
-            static const char* const kDimensionNames[] = {"width", "height", "depth"};
-            for (std::size_t i = 0; i < 3; ++i) {
-                if (field == kDimensionNames[i]) {
-                    std::vector<std::string> dimensions = shape->dimensions();
-                    if (dimensions.size() != 3) {
-                        throw EditError("'" + base + "' does not have three dimensions");
-                    }
-                    dimensions[i] = stored(*document_, children_.get(), need_scalar());
-                    shape->set_dimensions(std::move(dimensions));
-                    return "Set " + command.target;
-                }
-            }
-            if (field == "size") {
-                shape->set_dimensions(stored(*document_, children_.get(), need_vector()));
-            } else if (field == "position") {
-                shape->set_position(stored(*document_, children_.get(), need_vector()));
-            } else if (field == "color") {
-                const std::optional<std::string> color = normalize_color(need_scalar());
-                if (!color.has_value()) {
-                    throw EditError("color must look like #rrggbb, for example #ff8800");
-                }
-                shape->set_color(*color);
-            } else if (field == "opacity") {
-                const std::optional<double> opacity = parse_opacity(need_scalar());
-                if (!opacity.has_value()) {
-                    throw EditError("opacity must be a number from 0 to 1");
-                }
-                shape->set_opacity(*opacity);
-            } else {
-                throw EditError("a box has no field '" + field +
-                                "' (width, height, depth, size, position, color, opacity)");
-            }
-            return "Set " + command.target;
-        }
-
-        if (core::CoordinateSystem* system = document_->coordinate_system(id)) {
-            if (field == "shift") {
-                system->set_shift(stored(*document_, children_.get(), need_vector()));
-            } else if (field == "rotate") {
-                system->set_rotate(stored(*document_, children_.get(), need_vector()));
-            } else {
-                throw EditError("a coordinate system has no field '" + field +
-                                "' (shift, rotate)");
-            }
-            return "Set " + command.target;
-        }
-
-        throw EditError("a parameter has no fields; use 'set " + base + " = ...'");
     });
 }
 
@@ -655,15 +523,42 @@ Outcome Session::run(const RedoCommand&) {
     return Outcome::success("Redone");
 }
 
+// Writes the current model, and every other open model that has unsaved changes.
+// A write that fails does not stop the others; each file is reported.
 Outcome Session::run(const SaveCommand&) {
     if (file_.empty()) {
         return Outcome::failure("there is no file to save to");
     }
-    const SaveResult result = workspace_->save(model_);
-    if (!result.ok()) {
-        return Outcome::failure(result.error);
+    std::vector<ModelId> order{model_};
+    for (const ModelId id : workspace_->dirty_models()) {
+        if (id != model_) {
+            order.push_back(id);
+        }
     }
-    return Outcome::success("Saved " + file_.string());
+
+    std::vector<std::string> saved;
+    std::vector<std::string> failed;
+    for (const ModelId id : order) {
+        const SaveResult result = workspace_->save(id);
+        const std::string shown_file = id == model_ ? file_.string() : result.file.string();
+        if (result.ok()) {
+            saved.push_back(shown_file);
+        } else {
+            failed.push_back("could not save " + shown_file + ": " + result.error);
+        }
+    }
+
+    std::string message;
+    if (!saved.empty()) {
+        message = "Saved " + joined(saved, ", ");
+    }
+    if (!failed.empty()) {
+        if (!message.empty()) {
+            message += "; ";
+        }
+        return Outcome::failure(message + joined(failed, "; "));
+    }
+    return Outcome::success(message);
 }
 
 Outcome Session::run(const QuitCommand&) {

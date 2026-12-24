@@ -48,8 +48,9 @@ public:
             result.file_label = file.filename().string();
 
             // The same checks as for a file on disk: a missing file, one that is
-            // not a model, or an include loop makes the instance unresolved.
-            const std::string problem = submodel_problem(container_, instance.path());
+            // not a model, or an include loop makes the instance unresolved. They
+            // see the models that are open, with their unsaved edits.
+            const std::string problem = submodel_problem(container_, instance.path(), workspace_);
             if (!problem.empty()) {
                 result.problem = problem;
                 return result;
@@ -202,6 +203,14 @@ std::shared_ptr<core::ChildSource> Workspace::child_source(ModelId id) {
         return nullptr;
     }
     return std::make_shared<WorkspaceChildSource>(*this, item.file);
+}
+
+std::shared_ptr<core::ChildSource> Workspace::child_source_for(
+    const std::filesystem::path& container_file) {
+    if (container_file.empty()) {
+        return nullptr;
+    }
+    return std::make_shared<WorkspaceChildSource>(*this, absolute_path(container_file));
 }
 
 void Workspace::record(HistoryEntry before) {

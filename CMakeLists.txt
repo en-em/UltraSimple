@@ -74,9 +74,11 @@ target_include_directories(ultrasimple_cmd PUBLIC src)
 add_library(ultrasimple_session
     src/cmd/appearance.cpp
     src/cmd/config.cpp
+    src/cmd/edit_support.cpp
     src/cmd/file_child_source.cpp
     src/cmd/session.cpp
     src/cmd/session_attributes.cpp
+    src/cmd/session_set.cpp
     src/cmd/session_submodels.cpp
     src/cmd/submodel_check.cpp
     src/cmd/workspace.cpp
@@ -151,6 +153,8 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/reference_tests.cpp
         tests/restore_tests.cpp
         tests/session_tests.cpp
+        tests/set_in_submodel_script_tests.cpp
+        tests/set_in_submodel_tests.cpp
         tests/shell_tests.cpp
         tests/snapshot_tests.cpp
         tests/submodel_tests.cpp

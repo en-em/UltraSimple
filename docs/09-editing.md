@@ -7,12 +7,14 @@
   current one for redo; a new edit clears the redo stack.
 - A command is all-or-nothing: if it fails, or the model no longer evaluates afterwards, the
   snapshot is restored and nothing is recorded.
-- Per-document stacks; cleared when the document closes; no depth limit.
-- `dirty()` compares the current state with the last loaded or saved snapshot, so undoing
-  back to the saved state counts as clean.
+- The history is held by the workspace of open models (D56), one history for the session, no
+  depth limit. An entry holds the snapshots, taken before the command, of every model the
+  command changed, and `undo` and `redo` put all of them back together.
+- `dirty()` is true when any open model differs from its last loaded or saved snapshot, so
+  undoing back to the saved state counts as clean.
 - `use` only moves the working coordinate system; it is not undoable.
-- **Planned (D56):** a `set` that edits a nested model records the snapshots of every model
-  it changed in one history entry, and `undo` restores them all.
+- A `set` that edits a nested model records the snapshot of that model (D56, PR 79): `undo`
+  restores it, and `dirty()`, `save` and `quit` cover it (section 9.4).
 
 ### 9.1 Text command language
 
@@ -29,7 +31,7 @@ identifiers (letters, digits, `_`, not starting with a digit). Vectors are writt
 | `set name = expr` | Change a parameter |
 | `set name.field = expr` | Change `width`, `height`, `depth`, `color` or `opacity` of a box |
 | `set name.field = (a, b, c)` | Change `size` or `position` of a box, `shift` or `rotate` of a coordinate system |
-| `set sub.name = expr`, `set sub.sub.name.field = expr` | **Planned (D56).** Change a value inside a submodel, at any depth. The command edits the model that holds it, and names in the value are resolved in that model; see section 9.4 |
+| `set sub.name = expr`, `set sub.sub.name.field = expr` | Change a value inside a submodel, at any depth (D56, PR 79). The command edits the model that holds it, and names in the value are resolved in that model; see section 9.4 |
 | `set! sub.name = expr`, `set! sub.shape.field = expr` | **Planned (D53, D55).** Override a parameter or a dimension of a child, at any depth, with an expression of this model; see section 9.4 |
 | `unset! sub.name`, `unset! sub.shape.field` | **Planned (D53, D55).** Remove the override |
 | `hide sub.shape`, `show sub.shape` | **Planned (D53, D55).** Hide or show a shape of a child, at any depth |
@@ -42,8 +44,8 @@ identifiers (letters, digits, `_`, not starting with a digit). Vectors are writt
 | `use cs` | Set the working coordinate system for new boxes and systems |
 | `list` | Show coordinate systems, parameters (with values), shapes with their attributes, submodels, and the model's attributes |
 | `undo`, `redo` | Step through the history |
-| `save` | Write the model file |
-| `quit` | Leave; `edit` warns once if there are unsaved changes |
+| `save` | Write the model file, and every other open model that has unsaved changes |
+| `quit` | Leave; `edit` warns once if there are unsaved changes and names the files |
 | `help` | Show the command summary |
 
 Automatic names: when a name is omitted the new entity is called `<prefix><n>` with the
@@ -111,7 +113,9 @@ Unresolved instances (D51). Loading checks every child file. A submodel whose fi
 a.usm`) stays in the container, is saved unchanged, and produces a load warning such as
 `submodel 'leg': leg.usm: file not found`. `list` shows `leg (submodel, unresolved: file not
 found) -> leg.usm in up`, and `leg (submodel) -> leg.usm in up` for a usable one, under a
-`Submodels:` heading. The status is read from the files each time, so it follows the disk. A
+`Submodels:` heading. The status is read from the files each time, so it follows the disk; a
+model that is open in the workspace is read from memory, so it follows its unsaved edits
+instead (D56). A
 new expression that refers to an unresolved submodel is refused with `submodel 'leg' is
 unresolved (...), so it cannot be used in an expression`. It resolves again through the reload
 prompt (D15, [#24](https://github.com/en-em/UltraSimple/issues/24)).
@@ -121,10 +125,13 @@ Tracking: [#17](https://github.com/en-em/UltraSimple/issues/17),
 [#19](https://github.com/en-em/UltraSimple/issues/19) and
 [#26](https://github.com/en-em/UltraSimple/issues/26) are built.
 
-### 9.4 Overrides, hides and `set` inside a submodel (D52 to D56) — Planned
+### 9.4 `set` inside a submodel, overrides and hides (D52 to D56)
 
-The storage (§8.3, PR 71) and the evaluation ([#68](https://github.com/en-em/UltraSimple/issues/68),
-PR 76) are built; the commands are [#69](https://github.com/en-em/UltraSimple/issues/69).
+`set` inside a submodel (D56) is built ([#74](https://github.com/en-em/UltraSimple/issues/74),
+PR 78 and PR 79). The commands for overrides and hides, `set!`, `unset!`, `hide` and `show`,
+are **Planned** ([#69](https://github.com/en-em/UltraSimple/issues/69)); their storage (§8.3,
+PR 71) and evaluation ([#68](https://github.com/en-em/UltraSimple/issues/68), PR 76) are
+built.
 
 ```
 set! leg.height = table_height / 2            override a parameter of submodel leg
@@ -166,17 +173,34 @@ model at the end of the path, as if it were open in a window of its own:
 | The target must be | anything that can be set in `baz` | a pure number in `baz.usm` (D5) |
 | Undo restores | `baz` (and the models changed with it) | this model |
 
+- How the path is read. It starts with a submodel of this model. Each following name that is a
+  submodel of the model reached is passed through, and the last one or two names are `name`
+  or `name.field` in the model reached. A submodel on the way that is unresolved is an error
+  (D51) and nothing changes. More than two names after the last submodel is an error that
+  names the file.
 - `set foo.bar.baz.box1.height = 42` is fine. `set foo.bar.baz.box1.height = param1` fails
-  unless `baz` has a name `param1`; the message says so and suggests `set!`, which evaluates
-  its value here.
+  unless `baz` has a name `param1`; the message starts with the file (`baz.usm: ...`) and names
+  the unknown name. The hint to use `set!`, which evaluates its value here, comes with
+  [#69](https://github.com/en-em/UltraSimple/issues/69), and so does a separate error for a
+  command that names things in two models.
 - The message of a successful `set` names the file that changed and how many instances of it
-  this model has.
+  this model has, counted once everything is expanded and with files matched by identity, so
+  the same file reached by two paths counts as one model: `baz.usm changed; used once in this
+  model`, `baz.usm changed; used 3 times in this model`. If the edit made overrides or hides
+  stale, in this model or in another open one, the message adds `; 1 override became stale
+  (kept, not applied)`.
 - The edited model and this model must both still evaluate afterwards; otherwise nothing
   changes. Overrides elsewhere that target the edited value become stale if it stops being a
   pure number, as in §8.3.
-- The session keeps the edited model in memory until `save`, which writes every changed model;
-  containers see the unsaved edit. `rename`, `delete`, `move` and `attr` will accept the same
-  paths later; a command that names things in two models is an error.
+- The session keeps the edited model in memory until `save`. A model opened by a path stays
+  open for the rest of the session. Containers see the unsaved edit, in `list`, in
+  evaluation and in the checks for unresolved submodels and stale overrides. `save` writes the
+  current model and every other changed model and reports each file, a failed write not
+  hiding the others. `quit` in `edit` warns once and names the unsaved files (`You have
+  unsaved changes in baz.usm. ...`). `run` writes nothing without `save`; at the end, or at an
+  error, it notes that changes are unsaved.
+- `rename`, `delete`, `move` and `attr` will accept the same paths later, and then a command
+  that names things in two models is an error.
 - The workspace and `set` inside a submodel are tracked in
   [#74](https://github.com/en-em/UltraSimple/issues/74); separate windows for several models
   are future work ([#72](https://github.com/en-em/UltraSimple/issues/72)).

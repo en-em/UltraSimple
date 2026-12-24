@@ -29,10 +29,12 @@ the decision in §4.
    [#27](https://github.com/en-em/UltraSimple/issues/27)
 8. **Reload prompt.** How `edit` and `run` detect and resolve a changed or unresolved child
    (D15, D19, D51). [#24](https://github.com/en-em/UltraSimple/issues/24)
-9. ~~**Workspace of open models and `set` inside a submodel (D56).**~~ The rule is decided
-   (D56); the implementation (a session that holds several documents, one history, `save` of
-   all changed models, the evaluator and scene served from memory) is
-   [#74](https://github.com/en-em/UltraSimple/issues/74), and separate windows are
+9. ~~**Workspace of open models and `set` inside a submodel (D56).**~~ Resolved by D56 and
+   built in PR 78 (the workspace, with the session on it, one history, the evaluator and the
+   scene served from memory) and PR 79 (`set` inside a submodel, `save` of all changed models,
+   `quit` naming them), as [#74](https://github.com/en-em/UltraSimple/issues/74). What is left
+   of it: the hint to use `set!` in the error for a name the target model lacks, which comes
+   with [#69](https://github.com/en-em/UltraSimple/issues/69), and separate windows,
    [#72](https://github.com/en-em/UltraSimple/issues/72).
 
 Items 1, 3 and 4 have no issue yet; they are not part of milestone 7.
