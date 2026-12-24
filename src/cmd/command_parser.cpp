@@ -193,16 +193,17 @@ SetCommand parse_set(std::string_view rest) {
     if (left.empty()) {
         fail("set", "missing target (usage: set target = expression)");
     }
-    const std::size_t dot = left.find('.');
-    if (dot == std::string::npos) {
-        check_name("set", left);
-    } else {
-        check_name("set", left.substr(0, dot));
-        const std::string field = left.substr(dot + 1);
-        if (field.find('.') != std::string::npos) {
-            fail("set", "'" + left + "' has too many parts (use name.field)");
+    // A target is a path of names separated by dots: name, name.field, or a
+    // path through submodels such as foo.bar.box1.height. Which part is which is
+    // decided against the model, not here.
+    for (std::size_t start = 0;;) {
+        const std::size_t dot = left.find('.', start);
+        if (dot == std::string::npos) {
+            check_name("set", left.substr(start));
+            break;
         }
-        check_name("set", field);
+        check_name("set", left.substr(start, dot - start));
+        start = dot + 1;
     }
 
     SetCommand command;
