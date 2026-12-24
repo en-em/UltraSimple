@@ -1,6 +1,7 @@
 #include "cmd/workspace.hpp"
 
 #include <exception>
+#include <memory>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -211,20 +212,23 @@ void Workspace::record(HistoryEntry before) {
 void Workspace::step(std::vector<HistoryEntry>& from, std::vector<HistoryEntry>& to) {
     const HistoryEntry& stored = from.back();
 
-    // Everything that can fail happens before the first model is touched.
-    std::vector<core::Document> rebuilt;
+    // Everything that can fail happens before the first model is touched. The
+    // rebuilt documents are held by pointer: a vector of Document values would
+    // copy them where its move is not noexcept (MSVC), and a Document cannot be
+    // copied.
+    std::vector<std::unique_ptr<core::Document>> rebuilt;
     rebuilt.reserve(stored.size());
     HistoryEntry now;
     for (const ModelState& state : stored) {
         const Entry& item = entry(state.model);
         io::LoadResult loaded = io::build_document(state.data);
-        rebuilt.push_back(std::move(loaded.document));
+        rebuilt.push_back(std::make_unique<core::Document>(std::move(loaded.document)));
         now.push_back({state.model, io::snapshot(*item.document)});
     }
 
     for (std::size_t i = 0; i < stored.size(); ++i) {
         Entry& item = entry(stored[i].model);
-        *item.document = std::move(rebuilt[i]);
+        *item.document = std::move(*rebuilt[i]);
         ++item.revision;
     }
     to.push_back(std::move(now));
