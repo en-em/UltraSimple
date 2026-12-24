@@ -78,6 +78,7 @@ add_library(ultrasimple_session
     src/cmd/file_child_source.cpp
     src/cmd/session.cpp
     src/cmd/session_attributes.cpp
+    src/cmd/session_overrides.cpp
     src/cmd/session_set.cpp
     src/cmd/session_submodels.cpp
     src/cmd/submodel_check.cpp
