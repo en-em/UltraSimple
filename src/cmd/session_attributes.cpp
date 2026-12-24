@@ -20,10 +20,10 @@ core::Shape* require_shape(core::Document& document, const std::string& name) {
 Outcome Session::run(const AttrCommand& command) {
     return edit([&]() -> std::string {
         if (!command.shape.has_value()) {
-            document_.set_attribute(command.key, command.value);
+            document_->set_attribute(command.key, command.value);
             return "Set model attribute " + command.key;
         }
-        core::Shape* shape = require_shape(document_, *command.shape);
+        core::Shape* shape = require_shape(*document_, *command.shape);
         shape->set_attribute(command.key, command.value);
         return "Set attribute " + command.key + " of " + *command.shape;
     });
@@ -32,12 +32,12 @@ Outcome Session::run(const AttrCommand& command) {
 Outcome Session::run(const UnattrCommand& command) {
     return edit([&]() -> std::string {
         if (!command.shape.has_value()) {
-            if (!document_.remove_attribute(command.key)) {
+            if (!document_->remove_attribute(command.key)) {
                 throw std::runtime_error("the model has no attribute '" + command.key + "'");
             }
             return "Removed model attribute " + command.key;
         }
-        core::Shape* shape = require_shape(document_, *command.shape);
+        core::Shape* shape = require_shape(*document_, *command.shape);
         if (!shape->remove_attribute(command.key)) {
             throw std::runtime_error("'" + *command.shape + "' has no attribute '" +
                                      command.key + "'");

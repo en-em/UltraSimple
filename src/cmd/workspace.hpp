@@ -37,10 +37,22 @@ struct SaveResult {
 // the models that are not open. Whatever shows a model (a session, later a
 // window or the scene) watches its revision to learn that it changed.
 //
+// It also holds the undo and redo history. One entry covers every model that a
+// single command changed, so undo puts all of them back together.
+//
 // Not copyable and not movable: child sources keep a pointer to it, so it must
 // outlive them.
 class Workspace {
 public:
+    // One model as it was at some point, for the history.
+    struct ModelState {
+        ModelId model{0};
+        io::FileData data;
+    };
+
+    // The states, before one command, of all the models it changed.
+    using HistoryEntry = std::vector<ModelState>;
+
     Workspace() = default;
     Workspace(const Workspace&) = delete;
     Workspace& operator=(const Workspace&) = delete;
@@ -60,7 +72,7 @@ public:
     [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
 
     // The document stays at the same address for as long as the workspace lives,
-    // also after replace().
+    // also after replace() and undo().
     [[nodiscard]] core::Document& document(ModelId id);
     [[nodiscard]] const core::Document& document(ModelId id) const;
     [[nodiscard]] std::shared_ptr<core::Document> shared_document(ModelId id) const;
@@ -71,8 +83,9 @@ public:
     // Problems found when the model was loaded, which did not stop loading.
     [[nodiscard]] const std::vector<std::string>& load_warnings(ModelId id) const;
 
-    // Grows by one with every touch() and replace(). Zero for a model that has
-    // not changed since it was opened.
+    // Grows by one with every touch(), replace(), undo() and redo() that
+    // changed the model. Zero for a model that has not changed since it was
+    // opened.
     [[nodiscard]] std::uint64_t revision(ModelId id) const;
 
     // True if the model differs from what was last loaded or saved.
@@ -82,8 +95,8 @@ public:
     // Call after changing a model through document(): it raises the revision.
     void touch(ModelId id);
 
-    // Sets the model back to `data` (for undo and redo) and raises the revision.
-    // Throws std::exception, leaving the model unchanged, if `data` is invalid.
+    // Sets the model back to `data` and raises the revision. Throws
+    // std::exception, leaving the model unchanged, if `data` is invalid.
     void replace(ModelId id, const io::FileData& data);
 
     // Writes the model to its file; never throws. A model without a file gives an
@@ -100,6 +113,19 @@ public:
     // workspace.
     [[nodiscard]] std::shared_ptr<core::ChildSource> child_source(ModelId id);
 
+    // Adds one undo step. `before` holds the state, before the command, of each
+    // model the command changed. The redo steps are dropped.
+    void record(HistoryEntry before);
+
+    [[nodiscard]] bool can_undo() const noexcept { return !undo_.empty(); }
+    [[nodiscard]] bool can_redo() const noexcept { return !redo_.empty(); }
+
+    // Puts back the models of the newest undo (or redo) step, together, and
+    // raises their revisions. Throws std::logic_error if there is no such step,
+    // and std::exception if a stored state is invalid; then nothing has changed.
+    void undo();
+    void redo();
+
 private:
     struct Entry {
         std::filesystem::path file;
@@ -112,7 +138,13 @@ private:
     [[nodiscard]] Entry& entry(ModelId id);
     [[nodiscard]] const Entry& entry(ModelId id) const;
 
+    // Moves the newest step of `from` onto `to`, swapping each stored state with
+    // the model's current one.
+    void step(std::vector<HistoryEntry>& from, std::vector<HistoryEntry>& to);
+
     std::vector<Entry> entries_;
+    std::vector<HistoryEntry> undo_;
+    std::vector<HistoryEntry> redo_;
 };
 
 }  // namespace ultrasimple::cmd

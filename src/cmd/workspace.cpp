@@ -203,4 +203,46 @@ std::shared_ptr<core::ChildSource> Workspace::child_source(ModelId id) {
     return std::make_shared<WorkspaceChildSource>(*this, item.file);
 }
 
+void Workspace::record(HistoryEntry before) {
+    undo_.push_back(std::move(before));
+    redo_.clear();
+}
+
+void Workspace::step(std::vector<HistoryEntry>& from, std::vector<HistoryEntry>& to) {
+    const HistoryEntry& stored = from.back();
+
+    // Everything that can fail happens before the first model is touched.
+    std::vector<core::Document> rebuilt;
+    rebuilt.reserve(stored.size());
+    HistoryEntry now;
+    for (const ModelState& state : stored) {
+        const Entry& item = entry(state.model);
+        io::LoadResult loaded = io::build_document(state.data);
+        rebuilt.push_back(std::move(loaded.document));
+        now.push_back({state.model, io::snapshot(*item.document)});
+    }
+
+    for (std::size_t i = 0; i < stored.size(); ++i) {
+        Entry& item = entry(stored[i].model);
+        *item.document = std::move(rebuilt[i]);
+        ++item.revision;
+    }
+    to.push_back(std::move(now));
+    from.pop_back();
+}
+
+void Workspace::undo() {
+    if (undo_.empty()) {
+        throw std::logic_error("nothing to undo");
+    }
+    step(undo_, redo_);
+}
+
+void Workspace::redo() {
+    if (redo_.empty()) {
+        throw std::logic_error("nothing to redo");
+    }
+    step(redo_, undo_);
+}
+
 }  // namespace ultrasimple::cmd

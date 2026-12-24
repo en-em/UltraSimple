@@ -1,5 +1,6 @@
 #include <filesystem>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -46,6 +47,16 @@ void write_model(const fs::path& file, const Document& document) {
 
 Uuid add_sub(Document& document, const std::string& name, const std::string& path) {
     return document.add_submodel(name, path, document.resolve_or_throw("origin"));
+}
+
+// Changes one parameter and records the step, the way a command does.
+void edit_parameter(Workspace& workspace, ModelId id, const Uuid& parameter,
+                    const std::string& source) {
+    Workspace::HistoryEntry before;
+    before.push_back({id, io::snapshot(workspace.document(id))});
+    workspace.document(id).parameter(parameter)->set_source(source);
+    workspace.touch(id);
+    workspace.record(std::move(before));
 }
 
 }  // namespace
@@ -216,4 +227,85 @@ TEST(a_child_file_that_is_missing_comes_back_with_a_problem) {
     const core::LoadedChild loaded = source->load(*workspace.document(top_id).submodel(sub));
     CHECK(!loaded.ok());
     CHECK(!loaded.problem.empty());
+}
+
+TEST(undo_and_redo_put_back_all_the_models_of_one_step_together) {
+    TempDir dir;
+    Document first;
+    const Uuid ka = first.add_parameter("k", "1");
+    write_model(dir.path / "a.usm", first);
+    Document second;
+    const Uuid kb = second.add_parameter("k", "2");
+    write_model(dir.path / "b.usm", second);
+
+    Workspace workspace;
+    const ModelId a = workspace.open(dir.path / "a.usm");
+    const ModelId b = workspace.open(dir.path / "b.usm");
+
+    Workspace::HistoryEntry before;
+    before.push_back({a, io::snapshot(workspace.document(a))});
+    before.push_back({b, io::snapshot(workspace.document(b))});
+    workspace.document(a).parameter(ka)->set_source("10");
+    workspace.document(b).parameter(kb)->set_source("20");
+    workspace.touch(a);
+    workspace.touch(b);
+    workspace.record(std::move(before));
+    CHECK(workspace.can_undo());
+    CHECK(!workspace.can_redo());
+
+    workspace.undo();
+    CHECK(workspace.document(a).parameter(ka)->source() == "1");
+    CHECK(workspace.document(b).parameter(kb)->source() == "2");
+    CHECK(!workspace.can_undo());
+    CHECK(workspace.can_redo());
+    CHECK(workspace.revision(a) == 2);
+    CHECK(workspace.revision(b) == 2);
+    CHECK(!workspace.dirty(a));
+    CHECK(!workspace.dirty(b));
+
+    workspace.redo();
+    CHECK(workspace.document(a).parameter(ka)->source() == "10");
+    CHECK(workspace.document(b).parameter(kb)->source() == "20");
+    CHECK(workspace.can_undo());
+    CHECK(!workspace.can_redo());
+}
+
+TEST(a_new_change_drops_the_redo_steps) {
+    Workspace workspace;
+    Document model;
+    const Uuid k = model.add_parameter("k", "1");
+    const ModelId id = workspace.adopt(std::move(model), fs::path());
+
+    edit_parameter(workspace, id, k, "2");
+    workspace.undo();
+    CHECK(workspace.can_redo());
+
+    edit_parameter(workspace, id, k, "3");
+    CHECK(!workspace.can_redo());
+    CHECK(workspace.can_undo());
+    CHECK(workspace.document(id).parameter(k)->source() == "3");
+}
+
+TEST(undo_and_redo_without_a_step_throw_and_change_nothing) {
+    Workspace workspace;
+    Document model;
+    const Uuid k = model.add_parameter("k", "1");
+    const ModelId id = workspace.adopt(std::move(model), fs::path());
+
+    bool undo_threw = false;
+    try {
+        workspace.undo();
+    } catch (const std::logic_error&) {
+        undo_threw = true;
+    }
+    bool redo_threw = false;
+    try {
+        workspace.redo();
+    } catch (const std::logic_error&) {
+        redo_threw = true;
+    }
+    CHECK(undo_threw);
+    CHECK(redo_threw);
+    CHECK(workspace.revision(id) == 0);
+    CHECK(workspace.document(id).parameter(k)->source() == "1");
 }

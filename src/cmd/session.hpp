@@ -13,6 +13,7 @@
 #include "cmd/command.hpp"
 #include "cmd/name_generator.hpp"
 #include "cmd/submodel_check.hpp"
+#include "cmd/workspace.hpp"
 #include "core/child_source.hpp"
 #include "core/document.hpp"
 #include "core/uuid.hpp"
@@ -46,10 +47,15 @@ struct Outcome {
     }
 };
 
-// An open model plus its editing history. Every command that changes the
-// model is all-or-nothing: if it fails, or leaves a model that does not
-// evaluate, the model is exactly as it was before. Successful changes can be
+// One window's view of an open model, plus the commands that change it. The
+// model itself, its saved state and the undo history live in a Workspace that
+// the session owns (and, later, shares with other sessions). Every command that
+// changes the model is all-or-nothing: if it fails, or leaves a model that does
+// not evaluate, the model is exactly as it was before. Successful changes can be
 // undone and redone; nothing is written to disk until 'save'.
+//
+// A session cannot be copied, since a copy would share the model and the
+// history with the original; it can be moved.
 class Session {
 public:
     // Opens an existing file. Throws SessionError if it cannot be read or is
@@ -62,6 +68,11 @@ public:
     Session(core::Document document, std::filesystem::path file, NamePrefixes prefixes = {},
             std::vector<std::string> load_warnings = {});
 
+    Session(const Session&) = delete;
+    Session& operator=(const Session&) = delete;
+    Session(Session&&) = default;
+    Session& operator=(Session&&) = default;
+
     Outcome execute(const Command& command);
 
     // Parses and executes one line. A blank line or comment succeeds silently.
@@ -69,10 +80,10 @@ public:
 
     // True if the model differs from what was last loaded or saved.
     [[nodiscard]] bool dirty() const;
-    [[nodiscard]] bool can_undo() const noexcept { return !undo_.empty(); }
-    [[nodiscard]] bool can_redo() const noexcept { return !redo_.empty(); }
+    [[nodiscard]] bool can_undo() const noexcept { return workspace_->can_undo(); }
+    [[nodiscard]] bool can_redo() const noexcept { return workspace_->can_redo(); }
 
-    [[nodiscard]] const core::Document& document() const noexcept { return document_; }
+    [[nodiscard]] const core::Document& document() const noexcept { return *document_; }
     [[nodiscard]] const std::vector<std::string>& load_warnings() const noexcept {
         return load_warnings_;
     }
@@ -121,23 +132,28 @@ private:
     // unresolved submodel. `before` is the model before the edit.
     void reject_new_references_to_unresolved(const io::FileData& before) const;
 
+    // Sets the model back to `data`, for a command that was refused.
     void restore(const io::FileData& data);
+
+    // Moves the current coordinate system to the root if it no longer exists.
+    void fix_current();
+
     [[nodiscard]] core::Uuid root_coordinate_system() const;
     [[nodiscard]] core::Uuid require_current() const;
     [[nodiscard]] core::Uuid find_coordinate_system(const std::string& name) const;
     [[nodiscard]] std::string new_name(const std::optional<std::string>& given,
                                        NameKind kind) const;
 
-    core::Document document_;
+    // The order matters: each member is set from the ones above it.
+    std::shared_ptr<Workspace> workspace_;
+    ModelId model_;
+    std::shared_ptr<core::Document> document_;  // the model, owned by the workspace
     std::filesystem::path file_;
     std::filesystem::path base_directory_;
     std::shared_ptr<core::ChildSource> children_;
     NamePrefixes prefixes_;
     std::vector<std::string> load_warnings_;
     core::Uuid current_;  // where new shapes and coordinate systems go
-    std::vector<io::FileData> undo_;
-    std::vector<io::FileData> redo_;
-    io::FileData saved_;
 };
 
 }  // namespace ultrasimple::cmd
