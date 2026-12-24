@@ -50,19 +50,19 @@ bool mentions(const io::FileData& data, const std::string& needle) {
 }  // namespace
 
 std::vector<UnresolvedSubmodel> Session::unresolved_submodels() const {
-    if (base_directory_.empty() || document_.submodel_count() == 0) {
+    if (base_directory_.empty() || document_->submodel_count() == 0) {
         return {};
     }
-    return find_unresolved(document_, base_directory_ / file_.filename());
+    return find_unresolved(*document_, base_directory_ / file_.filename());
 }
 
 void Session::reject_new_references_to_unresolved(const io::FileData& before) const {
-    if (document_.submodel_count() == 0) {
+    if (document_->submodel_count() == 0) {
         return;
     }
-    const io::FileData after = io::snapshot(document_);
+    const io::FileData after = io::snapshot(*document_);
     std::vector<core::Uuid> fresh;
-    for (const core::Uuid& id : document_.submodel_ids()) {
+    for (const core::Uuid& id : document_->submodel_ids()) {
         const std::string needle = "@" + id.str();
         if (mentions(after, needle) && !mentions(before, needle)) {
             fresh.push_back(id);
@@ -85,7 +85,7 @@ Outcome Session::run(const SubCommand& command) {
             throw SubmodelError(
                 "this model has no file, so a relative path has no folder to start from");
         }
-        if (document_.name_is_taken(command.name)) {
+        if (document_->name_is_taken(command.name)) {
             throw SubmodelError("the name '" + command.name + "' is already used");
         }
         const core::Uuid system =
@@ -99,7 +99,7 @@ Outcome Session::run(const SubCommand& command) {
             throw SubmodelError(stored_path + ": " + problem);
         }
 
-        document_.add_submodel(command.name, stored_path, system);
+        document_->add_submodel(command.name, stored_path, system);
         return "Added submodel " + command.name + " (" + stored_path + ")";
     });
 }

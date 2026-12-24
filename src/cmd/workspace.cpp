@@ -1,0 +1,252 @@
+#include "cmd/workspace.hpp"
+
+#include <exception>
+#include <memory>
+#include <stdexcept>
+#include <system_error>
+#include <utility>
+
+#include "cmd/submodel_check.hpp"
+#include "cmd/submodel_path.hpp"
+#include "io/file_util.hpp"
+#include "io/json_format.hpp"
+#include "io/snapshot.hpp"
+
+namespace ultrasimple::cmd {
+namespace {
+
+// The path as an absolute path. weakly_canonical leaves a relative path that does
+// not exist yet relative on some platforms, so the path is made absolute first.
+std::filesystem::path absolute_path(const std::filesystem::path& file) {
+    if (file.empty()) {
+        return {};
+    }
+    std::error_code error;
+    const std::filesystem::path made_absolute = std::filesystem::absolute(file, error);
+    if (error) {
+        return file;
+    }
+    error.clear();
+    const std::filesystem::path full = std::filesystem::weakly_canonical(made_absolute, error);
+    return error ? made_absolute : full;
+}
+
+// Serves the files behind the submodels of one model. An instance whose file is
+// open in the workspace comes from memory, so an unsaved edit of a child is
+// seen by its container; any other file is read from disk. The child's own
+// source works the same way from the child's file.
+class WorkspaceChildSource : public core::ChildSource {
+public:
+    WorkspaceChildSource(Workspace& workspace, std::filesystem::path container_file)
+        : workspace_(&workspace), container_(std::move(container_file)) {}
+
+    [[nodiscard]] core::LoadedChild load(const core::Submodel& instance) override {
+        core::LoadedChild result;
+        try {
+            const std::filesystem::path file =
+                resolve_submodel_path(container_.parent_path(), instance.path());
+            result.file_label = file.filename().string();
+
+            // The same checks as for a file on disk: a missing file, one that is
+            // not a model, or an include loop makes the instance unresolved.
+            const std::string problem = submodel_problem(container_, instance.path());
+            if (!problem.empty()) {
+                result.problem = problem;
+                return result;
+            }
+
+            if (const std::optional<ModelId> open = workspace_->find(file)) {
+                result.document = workspace_->shared_document(*open);
+            } else {
+                io::LoadResult loaded =
+                    io::build_document(io::parse_json_text(io::read_text_file(file)));
+                result.document = std::make_shared<core::Document>(std::move(loaded.document));
+            }
+            result.source = std::make_shared<WorkspaceChildSource>(*workspace_, file);
+        } catch (const std::exception& error) {
+            result.document.reset();
+            result.source.reset();
+            result.problem = error.what();
+        }
+        return result;
+    }
+
+private:
+    Workspace* workspace_;
+    std::filesystem::path container_;
+};
+
+}  // namespace
+
+Workspace::Entry& Workspace::entry(ModelId id) {
+    if (id >= entries_.size()) {
+        throw std::out_of_range("no such model in the workspace");
+    }
+    return entries_[id];
+}
+
+const Workspace::Entry& Workspace::entry(ModelId id) const {
+    if (id >= entries_.size()) {
+        throw std::out_of_range("no such model in the workspace");
+    }
+    return entries_[id];
+}
+
+ModelId Workspace::open(const std::filesystem::path& file) {
+    const std::filesystem::path absolute = absolute_path(file);
+    if (const std::optional<ModelId> found = find(absolute)) {
+        return *found;
+    }
+    io::LoadResult loaded = io::build_document(io::parse_json_text(io::read_text_file(absolute)));
+
+    Entry added;
+    added.file = absolute;
+    added.document = std::make_shared<core::Document>(std::move(loaded.document));
+    added.warnings = std::move(loaded.warnings);
+    added.saved = io::snapshot(*added.document);
+    entries_.push_back(std::move(added));
+    return entries_.size() - 1;
+}
+
+ModelId Workspace::adopt(core::Document document, const std::filesystem::path& file) {
+    Entry added;
+    added.file = absolute_path(file);
+    added.document = std::make_shared<core::Document>(std::move(document));
+    added.saved = io::snapshot(*added.document);
+    entries_.push_back(std::move(added));
+    return entries_.size() - 1;
+}
+
+std::optional<ModelId> Workspace::find(const std::filesystem::path& file) const {
+    if (file.empty()) {
+        return std::nullopt;
+    }
+    for (ModelId id = 0; id < entries_.size(); ++id) {
+        if (!entries_[id].file.empty() && same_file(entries_[id].file, file)) {
+            return id;
+        }
+    }
+    return std::nullopt;
+}
+
+core::Document& Workspace::document(ModelId id) { return *entry(id).document; }
+
+const core::Document& Workspace::document(ModelId id) const { return *entry(id).document; }
+
+std::shared_ptr<core::Document> Workspace::shared_document(ModelId id) const {
+    return entry(id).document;
+}
+
+const std::filesystem::path& Workspace::file(ModelId id) const { return entry(id).file; }
+
+const std::vector<std::string>& Workspace::load_warnings(ModelId id) const {
+    return entry(id).warnings;
+}
+
+std::uint64_t Workspace::revision(ModelId id) const { return entry(id).revision; }
+
+bool Workspace::dirty(ModelId id) const {
+    const Entry& item = entry(id);
+    return !(io::snapshot(*item.document) == item.saved);
+}
+
+std::vector<ModelId> Workspace::dirty_models() const {
+    std::vector<ModelId> result;
+    for (ModelId id = 0; id < entries_.size(); ++id) {
+        if (dirty(id)) {
+            result.push_back(id);
+        }
+    }
+    return result;
+}
+
+void Workspace::touch(ModelId id) { ++entry(id).revision; }
+
+void Workspace::replace(ModelId id, const io::FileData& data) {
+    Entry& item = entry(id);
+    io::LoadResult loaded = io::build_document(data);
+    *item.document = std::move(loaded.document);
+    ++item.revision;
+}
+
+SaveResult Workspace::save(ModelId id) {
+    Entry& item = entry(id);
+    SaveResult result;
+    result.model = id;
+    result.file = item.file;
+    if (item.file.empty()) {
+        result.error = "there is no file to save to";
+        return result;
+    }
+    try {
+        io::FileData data = io::snapshot(*item.document);
+        io::write_text_file_atomic(item.file, io::to_json_text(data));
+        item.saved = std::move(data);
+    } catch (const std::exception& error) {
+        result.error = error.what();
+    }
+    return result;
+}
+
+std::vector<SaveResult> Workspace::save_dirty() {
+    std::vector<SaveResult> results;
+    for (const ModelId id : dirty_models()) {
+        results.push_back(save(id));
+    }
+    return results;
+}
+
+std::shared_ptr<core::ChildSource> Workspace::child_source(ModelId id) {
+    const Entry& item = entry(id);
+    if (item.file.empty()) {
+        return nullptr;
+    }
+    return std::make_shared<WorkspaceChildSource>(*this, item.file);
+}
+
+void Workspace::record(HistoryEntry before) {
+    undo_.push_back(std::move(before));
+    redo_.clear();
+}
+
+void Workspace::step(std::vector<HistoryEntry>& from, std::vector<HistoryEntry>& to) {
+    const HistoryEntry& stored = from.back();
+
+    // Everything that can fail happens before the first model is touched. The
+    // rebuilt documents are held by pointer: a vector of Document values would
+    // copy them where its move is not noexcept (MSVC), and a Document cannot be
+    // copied.
+    std::vector<std::unique_ptr<core::Document>> rebuilt;
+    rebuilt.reserve(stored.size());
+    HistoryEntry now;
+    for (const ModelState& state : stored) {
+        const Entry& item = entry(state.model);
+        io::LoadResult loaded = io::build_document(state.data);
+        rebuilt.push_back(std::make_unique<core::Document>(std::move(loaded.document)));
+        now.push_back({state.model, io::snapshot(*item.document)});
+    }
+
+    for (std::size_t i = 0; i < stored.size(); ++i) {
+        Entry& item = entry(stored[i].model);
+        *item.document = std::move(*rebuilt[i]);
+        ++item.revision;
+    }
+    to.push_back(std::move(now));
+    from.pop_back();
+}
+
+void Workspace::undo() {
+    if (undo_.empty()) {
+        throw std::logic_error("nothing to undo");
+    }
+    step(undo_, redo_);
+}
+
+void Workspace::redo() {
+    if (redo_.empty()) {
+        throw std::logic_error("nothing to redo");
+    }
+    step(redo_, undo_);
+}
+
+}  // namespace ultrasimple::cmd

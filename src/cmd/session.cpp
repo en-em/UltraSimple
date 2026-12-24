@@ -4,13 +4,14 @@
 #include <iomanip>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <system_error>
 #include <variant>
 
 #include "cmd/appearance.hpp"
 #include "cmd/attribute_text.hpp"
 #include "cmd/command_parser.hpp"
-#include "cmd/file_child_source.hpp"
+#include "cmd/workspace.hpp"
 #include "core/evaluator.hpp"
 #include "core/expression_text.hpp"
 #include "io/file_util.hpp"
@@ -61,16 +62,6 @@ std::filesystem::path directory_of(const std::filesystem::path& file) {
     error.clear();
     const std::filesystem::path full = std::filesystem::weakly_canonical(made_absolute, error);
     return (error ? made_absolute : full).parent_path();
-}
-
-// The source of the files of the model's submodels; none if the model has no
-// file, since relative paths then have no folder to start from.
-std::shared_ptr<core::ChildSource> make_children(const std::filesystem::path& folder,
-                                                 const std::filesystem::path& file) {
-    if (folder.empty()) {
-        return nullptr;
-    }
-    return std::make_shared<FileChildSource>(folder / file.filename());
 }
 
 // Expression text as typed -> identity form for storage. Throws EditError for
@@ -208,7 +199,7 @@ Session Session::open(const std::filesystem::path& file, NamePrefixes prefixes) 
             session.load_warnings_.push_back("submodel '" + item.name + "': " + item.path + ": " +
                                              item.reason);
             // Overrides and hides of a submodel that cannot be used are kept.
-            const core::Submodel* instance = session.document_.submodel(item.id);
+            const core::Submodel* instance = session.document_->submodel(item.id);
             if (instance != nullptr &&
                 (!instance->overrides().empty() || !instance->hides().empty())) {
                 session.load_warnings_.push_back(
@@ -220,7 +211,7 @@ Session Session::open(const std::filesystem::path& file, NamePrefixes prefixes) 
         }
         if (!session.base_directory_.empty()) {
             for (const StaleEntry& entry :
-                 find_stale(session.document_, session.base_directory_ / file.filename())) {
+                 find_stale(*session.document_, session.base_directory_ / file.filename())) {
                 session.load_warnings_.push_back(
                     "submodel '" + entry.submodel_name + "': " +
                     (entry.is_hide ? "hide '" : "override '") + entry.label +
@@ -235,17 +226,18 @@ Session Session::open(const std::filesystem::path& file, NamePrefixes prefixes) 
 
 Session::Session(core::Document document, std::filesystem::path file, NamePrefixes prefixes,
                  std::vector<std::string> load_warnings)
-    : document_(std::move(document)),
+    : workspace_(std::make_shared<Workspace>()),
+      model_(workspace_->adopt(std::move(document), file)),
+      document_(workspace_->shared_document(model_)),
       file_(std::move(file)),
       base_directory_(directory_of(file_)),
-      children_(make_children(base_directory_, file_)),
+      children_(workspace_->child_source(model_)),
       prefixes_(std::move(prefixes)),
-      load_warnings_(std::move(load_warnings)),
-      saved_(io::snapshot(document_)) {
+      load_warnings_(std::move(load_warnings)) {
     current_ = root_coordinate_system();
 }
 
-bool Session::dirty() const { return !(io::snapshot(document_) == saved_); }
+bool Session::dirty() const { return workspace_->dirty(model_); }
 
 Outcome Session::execute(const Command& command) {
     return std::visit([this](const auto& typed) { return run(typed); }, command);
@@ -263,8 +255,8 @@ Outcome Session::execute_line(std::string_view line) {
 }
 
 core::Uuid Session::root_coordinate_system() const {
-    for (const core::Uuid& id : document_.coordinate_system_ids()) {
-        const core::CoordinateSystem* system = document_.coordinate_system(id);
+    for (const core::Uuid& id : document_->coordinate_system_ids()) {
+        const core::CoordinateSystem* system = document_->coordinate_system(id);
         if (system != nullptr && !system->parent().has_value()) {
             return id;
         }
@@ -273,15 +265,15 @@ core::Uuid Session::root_coordinate_system() const {
 }
 
 core::Uuid Session::require_current() const {
-    if (current_.is_nil() || document_.coordinate_system(current_) == nullptr) {
+    if (current_.is_nil() || document_->coordinate_system(current_) == nullptr) {
         throw EditError("the model has no coordinate system to place this in");
     }
     return current_;
 }
 
 core::Uuid Session::find_coordinate_system(const std::string& name) const {
-    const core::Uuid id = document_.resolve_or_throw(name);
-    if (document_.coordinate_system(id) == nullptr) {
+    const core::Uuid id = document_->resolve_or_throw(name);
+    if (document_->coordinate_system(id) == nullptr) {
         throw EditError("'" + name + "' is not a coordinate system");
     }
     return id;
@@ -289,38 +281,43 @@ core::Uuid Session::find_coordinate_system(const std::string& name) const {
 
 std::string Session::new_name(const std::optional<std::string>& given, NameKind kind) const {
     if (given.has_value()) {
-        if (document_.name_is_taken(*given)) {
+        if (document_->name_is_taken(*given)) {
             throw EditError("the name '" + *given + "' is already used");
         }
         return *given;
     }
     return generate_name(prefixes_, kind, [this](std::string_view name) {
-        return document_.name_is_taken(name);
+        return document_->name_is_taken(name);
     });
 }
 
-void Session::restore(const io::FileData& data) {
-    io::LoadResult loaded = io::build_document(data);
-    document_ = std::move(loaded.document);
-    if (current_.is_nil() || document_.coordinate_system(current_) == nullptr) {
+void Session::fix_current() {
+    if (current_.is_nil() || document_->coordinate_system(current_) == nullptr) {
         current_ = root_coordinate_system();
     }
 }
 
+void Session::restore(const io::FileData& data) {
+    workspace_->replace(model_, data);
+    fix_current();
+}
+
 Outcome Session::edit(const std::function<std::string()>& apply) {
-    io::FileData before = io::snapshot(document_);
+    io::FileData before = io::snapshot(*document_);
     const core::Uuid current_before = current_;
     try {
         std::string message = apply();
         reject_new_references_to_unresolved(before);
-        core::ModelEvaluator evaluator(document_, children_.get());
+        core::ModelEvaluator evaluator(*document_, children_.get());
         const core::EvaluationReport report = evaluator.evaluate();
         if (!report.ok()) {
             throw EditError("the model would no longer evaluate: " +
                             report.problems.front().message);
         }
-        undo_.push_back(std::move(before));
-        redo_.clear();
+        Workspace::HistoryEntry step;
+        step.push_back({model_, std::move(before)});
+        workspace_->record(std::move(step));
+        workspace_->touch(model_);
         return Outcome::success(std::move(message));
     } catch (const std::exception& error) {
         restore(before);
@@ -331,9 +328,9 @@ Outcome Session::edit(const std::function<std::string()>& apply) {
 
 Outcome Session::run(const ParamCommand& command) {
     return edit([&]() {
-        const std::string expression = stored(document_, children_.get(), command.expression);
+        const std::string expression = stored(*document_, children_.get(), command.expression);
         const std::string name = new_name(command.name, NameKind::Parameter);
-        document_.add_parameter(name, expression);
+        document_->add_parameter(name, expression);
         return "Created parameter " + name;
     });
 }
@@ -343,14 +340,14 @@ Outcome Session::run(const BoxCommand& command) {
         const core::Uuid system =
             command.in.has_value() ? find_coordinate_system(*command.in) : require_current();
         const std::vector<std::string> size =
-            command.size.has_value() ? stored(document_, children_.get(), *command.size) : kOnes;
+            command.size.has_value() ? stored(*document_, children_.get(), *command.size) : kOnes;
         const std::vector<std::string> position =
-            command.position.has_value() ? stored(document_, children_.get(), *command.position)
+            command.position.has_value() ? stored(*document_, children_.get(), *command.position)
                                          : kZeros;
         const std::string name = new_name(command.name, NameKind::Box);
 
-        const core::Uuid id = document_.add_shape(name, core::PrimitiveType::Box, system);
-        core::Shape* shape = document_.shape(id);
+        const core::Uuid id = document_->add_shape(name, core::PrimitiveType::Box, system);
+        core::Shape* shape = document_->shape(id);
         shape->set_dimensions(size);
         shape->set_position(position);
         if (command.color.has_value()) {
@@ -370,16 +367,16 @@ Outcome Session::run(const CoordinateSystemCommand& command) {
                                       : require_current();
         const bool plain = command.identity;
         const std::vector<std::string> shift =
-            (!plain && command.shift.has_value()) ? stored(document_, children_.get(), *command.shift)
+            (!plain && command.shift.has_value()) ? stored(*document_, children_.get(), *command.shift)
                                                   : kZeros;
         const std::vector<std::string> rotate =
             (!plain && command.rotate.has_value())
-                ? stored(document_, children_.get(), *command.rotate)
+                ? stored(*document_, children_.get(), *command.rotate)
                 : kZeros;
         const std::string name = new_name(command.name, NameKind::CoordinateSystem);
 
-        const core::Uuid id = document_.add_coordinate_system(name, parent);
-        core::CoordinateSystem* system = document_.coordinate_system(id);
+        const core::Uuid id = document_->add_coordinate_system(name, parent);
+        core::CoordinateSystem* system = document_->coordinate_system(id);
         system->set_shift(shift);
         system->set_rotate(rotate);
         return "Created coordinate system " + name;
@@ -393,23 +390,23 @@ Outcome Session::run(const SetCommand& command) {
         const std::size_t dot = command.target.find('.');
 
         if (dot == std::string::npos) {
-            const core::Uuid id = document_.resolve_or_throw(command.target);
-            core::Parameter* parameter = document_.parameter(id);
+            const core::Uuid id = document_->resolve_or_throw(command.target);
+            core::Parameter* parameter = document_->parameter(id);
             if (parameter == nullptr) {
-                throw EditError("'" + command.target + "' is a " + kind_label(document_, id) +
+                throw EditError("'" + command.target + "' is a " + kind_label(*document_, id) +
                                 "; set one of its fields with 'set " + command.target +
                                 ".field = ...'");
             }
             if (scalar == nullptr) {
                 throw EditError("a parameter takes a single expression, not three values");
             }
-            parameter->set_source(stored(document_, children_.get(), *scalar));
+            parameter->set_source(stored(*document_, children_.get(), *scalar));
             return "Set " + command.target;
         }
 
         const std::string base = command.target.substr(0, dot);
         const std::string field = command.target.substr(dot + 1);
-        const core::Uuid id = document_.resolve_or_throw(base);
+        const core::Uuid id = document_->resolve_or_throw(base);
 
         const auto need_scalar = [&]() -> const std::string& {
             if (scalar == nullptr) {
@@ -424,7 +421,7 @@ Outcome Session::run(const SetCommand& command) {
             return *vector;
         };
 
-        if (core::Shape* shape = document_.shape(id)) {
+        if (core::Shape* shape = document_->shape(id)) {
             static const char* const kDimensionNames[] = {"width", "height", "depth"};
             for (std::size_t i = 0; i < 3; ++i) {
                 if (field == kDimensionNames[i]) {
@@ -432,15 +429,15 @@ Outcome Session::run(const SetCommand& command) {
                     if (dimensions.size() != 3) {
                         throw EditError("'" + base + "' does not have three dimensions");
                     }
-                    dimensions[i] = stored(document_, children_.get(), need_scalar());
+                    dimensions[i] = stored(*document_, children_.get(), need_scalar());
                     shape->set_dimensions(std::move(dimensions));
                     return "Set " + command.target;
                 }
             }
             if (field == "size") {
-                shape->set_dimensions(stored(document_, children_.get(), need_vector()));
+                shape->set_dimensions(stored(*document_, children_.get(), need_vector()));
             } else if (field == "position") {
-                shape->set_position(stored(document_, children_.get(), need_vector()));
+                shape->set_position(stored(*document_, children_.get(), need_vector()));
             } else if (field == "color") {
                 const std::optional<std::string> color = normalize_color(need_scalar());
                 if (!color.has_value()) {
@@ -460,11 +457,11 @@ Outcome Session::run(const SetCommand& command) {
             return "Set " + command.target;
         }
 
-        if (core::CoordinateSystem* system = document_.coordinate_system(id)) {
+        if (core::CoordinateSystem* system = document_->coordinate_system(id)) {
             if (field == "shift") {
-                system->set_shift(stored(document_, children_.get(), need_vector()));
+                system->set_shift(stored(*document_, children_.get(), need_vector()));
             } else if (field == "rotate") {
-                system->set_rotate(stored(document_, children_.get(), need_vector()));
+                system->set_rotate(stored(*document_, children_.get(), need_vector()));
             } else {
                 throw EditError("a coordinate system has no field '" + field +
                                 "' (shift, rotate)");
@@ -478,11 +475,11 @@ Outcome Session::run(const SetCommand& command) {
 
 Outcome Session::run(const RenameCommand& command) {
     return edit([&]() {
-        const core::Uuid id = document_.resolve_or_throw(command.from);
-        if (document_.name_is_taken(command.to)) {
+        const core::Uuid id = document_->resolve_or_throw(command.from);
+        if (document_->name_is_taken(command.to)) {
             throw EditError("the name '" + command.to + "' is already used");
         }
-        document_.rename_entity(id, command.to);
+        document_->rename_entity(id, command.to);
         return "Renamed " + command.from + " to " + command.to;
     });
 }
@@ -490,20 +487,20 @@ Outcome Session::run(const RenameCommand& command) {
 Outcome Session::run(const DeleteCommand& command) {
     std::vector<core::Uuid> doomed;
     try {
-        const core::Uuid id = document_.resolve_or_throw(command.name);
-        const core::CoordinateSystem* system = document_.coordinate_system(id);
+        const core::Uuid id = document_->resolve_or_throw(command.name);
+        const core::CoordinateSystem* system = document_->coordinate_system(id);
         if (system != nullptr && !system->parent().has_value()) {
             throw EditError("'" + command.name +
                             "' is the root coordinate system and cannot be deleted");
         }
-        doomed = with_dependents(document_, id);
+        doomed = with_dependents(*document_, id);
     } catch (const std::exception& error) {
         return Outcome::failure(error.what());
     }
 
     std::vector<std::string> names;
     for (const core::Uuid& id : doomed) {
-        names.push_back(document_.entity(id)->name());
+        names.push_back(document_->entity(id)->name());
     }
 
     if (doomed.size() > 1 && !command.force) {
@@ -517,7 +514,7 @@ Outcome Session::run(const DeleteCommand& command) {
 
     return edit([&]() {
         for (const core::Uuid& id : doomed) {
-            document_.remove_entity(id);
+            document_->remove_entity(id);
         }
         if (std::find(doomed.begin(), doomed.end(), current_) != doomed.end()) {
             current_ = root_coordinate_system();
@@ -528,10 +525,10 @@ Outcome Session::run(const DeleteCommand& command) {
 
 Outcome Session::run(const MoveCommand& command) {
     return edit([&]() {
-        const core::Uuid shape_id = document_.resolve_or_throw(command.shape);
-        core::Shape* shape = document_.shape(shape_id);
+        const core::Uuid shape_id = document_->resolve_or_throw(command.shape);
+        core::Shape* shape = document_->shape(shape_id);
         if (shape == nullptr) {
-            throw EditError("'" + command.shape + "' is a " + kind_label(document_, shape_id) +
+            throw EditError("'" + command.shape + "' is a " + kind_label(*document_, shape_id) +
                             ", not a shape");
         }
         shape->set_coordinate_system(find_coordinate_system(command.coordinate_system));
@@ -551,19 +548,20 @@ Outcome Session::run(const UseCommand& command) {
 
 Outcome Session::run(const ListCommand&) {
     core::ChildSource* children = children_.get();
-    core::ModelEvaluator evaluator(document_, children);
+    const core::Document& document = *document_;
+    core::ModelEvaluator evaluator(*document_, children);
     const bool evaluated = evaluator.evaluate().ok();
     std::ostringstream out;
 
     out << "Coordinate systems:\n";
-    for (const core::Uuid& id : document_.coordinate_system_ids()) {
-        const core::CoordinateSystem* system = document_.coordinate_system(id);
+    for (const core::Uuid& id : document.coordinate_system_ids()) {
+        const core::CoordinateSystem* system = document.coordinate_system(id);
         out << "  " << system->name();
         if (system->parent().has_value()) {
-            const core::NamedEntity* parent = document_.entity(*system->parent());
+            const core::NamedEntity* parent = document.entity(*system->parent());
             out << " (in " << (parent != nullptr ? parent->name() : std::string("?")) << ")"
-                << " shift=" << shown_vector(document_, children, system->shift())
-                << " rotate=" << shown_vector(document_, children, system->rotate());
+                << " shift=" << shown_vector(document, children, system->shift())
+                << " rotate=" << shown_vector(document, children, system->rotate());
         }
         if (id == current_) {
             out << "  [current]";
@@ -572,9 +570,9 @@ Outcome Session::run(const ListCommand&) {
     }
 
     out << "Parameters:\n";
-    for (const core::Uuid& id : document_.parameter_ids()) {
-        const core::Parameter* parameter = document_.parameter(id);
-        out << "  " << parameter->name() << " = " << shown(document_, children, parameter->source());
+    for (const core::Uuid& id : document.parameter_ids()) {
+        const core::Parameter* parameter = document.parameter(id);
+        out << "  " << parameter->name() << " = " << shown(document, children, parameter->source());
         if (evaluated) {
             const std::optional<double> value = evaluator.parameter_value(id);
             if (value.has_value()) {
@@ -585,13 +583,13 @@ Outcome Session::run(const ListCommand&) {
     }
 
     out << "Shapes:\n";
-    for (const core::Uuid& id : document_.shape_ids()) {
-        const core::Shape* shape = document_.shape(id);
-        const core::NamedEntity* system = document_.entity(shape->coordinate_system());
+    for (const core::Uuid& id : document.shape_ids()) {
+        const core::Shape* shape = document.shape(id);
+        const core::NamedEntity* system = document.entity(shape->coordinate_system());
         out << "  " << shape->name() << " (" << io::primitive_name(shape->type()) << ") in "
             << (system != nullptr ? system->name() : std::string("?"))
-            << " size=" << shown_vector(document_, children, shape->dimensions())
-            << " position=" << shown_vector(document_, children, shape->position())
+            << " size=" << shown_vector(document, children, shape->dimensions())
+            << " position=" << shown_vector(document, children, shape->position())
             << " color=" << shape->color() << " opacity=" << format_number(shape->opacity())
             << '\n';
         for (const auto& [key, value] : shape->attributes()) {
@@ -599,12 +597,12 @@ Outcome Session::run(const ListCommand&) {
         }
     }
 
-    if (document_.submodel_count() > 0) {
+    if (document.submodel_count() > 0) {
         const std::vector<UnresolvedSubmodel> unresolved = unresolved_submodels();
         out << "Submodels:\n";
-        for (const core::Uuid& id : document_.submodel_ids()) {
-            const core::Submodel* instance = document_.submodel(id);
-            const core::NamedEntity* system = document_.entity(instance->coordinate_system());
+        for (const core::Uuid& id : document.submodel_ids()) {
+            const core::Submodel* instance = document.submodel(id);
+            const core::NamedEntity* system = document.entity(instance->coordinate_system());
             std::string note;
             for (const UnresolvedSubmodel& item : unresolved) {
                 if (item.id == id) {
@@ -617,9 +615,9 @@ Outcome Session::run(const ListCommand&) {
         }
     }
 
-    if (!document_.attributes().empty()) {
+    if (!document.attributes().empty()) {
         out << "Attributes:\n";
-        for (const auto& [key, value] : document_.attributes()) {
+        for (const auto& [key, value] : document.attributes()) {
             out << "  " << key << " = " << format_attribute_value(value) << '\n';
         }
     }
@@ -632,36 +630,28 @@ Outcome Session::run(const ListCommand&) {
 }
 
 Outcome Session::run(const UndoCommand&) {
-    if (undo_.empty()) {
+    if (!workspace_->can_undo()) {
         return Outcome::failure("nothing to undo");
     }
-    io::FileData now = io::snapshot(document_);
-    io::FileData previous = std::move(undo_.back());
-    undo_.pop_back();
     try {
-        restore(previous);
+        workspace_->undo();
     } catch (const std::exception& error) {
-        undo_.push_back(std::move(previous));
         return Outcome::failure(std::string("cannot undo: ") + error.what());
     }
-    redo_.push_back(std::move(now));
+    fix_current();
     return Outcome::success("Undone");
 }
 
 Outcome Session::run(const RedoCommand&) {
-    if (redo_.empty()) {
+    if (!workspace_->can_redo()) {
         return Outcome::failure("nothing to redo");
     }
-    io::FileData now = io::snapshot(document_);
-    io::FileData next = std::move(redo_.back());
-    redo_.pop_back();
     try {
-        restore(next);
+        workspace_->redo();
     } catch (const std::exception& error) {
-        redo_.push_back(std::move(next));
         return Outcome::failure(std::string("cannot redo: ") + error.what());
     }
-    undo_.push_back(std::move(now));
+    fix_current();
     return Outcome::success("Redone");
 }
 
@@ -669,12 +659,9 @@ Outcome Session::run(const SaveCommand&) {
     if (file_.empty()) {
         return Outcome::failure("there is no file to save to");
     }
-    try {
-        io::FileData data = io::snapshot(document_);
-        io::write_text_file_atomic(file_, io::to_json_text(data));
-        saved_ = std::move(data);
-    } catch (const std::exception& error) {
-        return Outcome::failure(error.what());
+    const SaveResult result = workspace_->save(model_);
+    if (!result.ok()) {
+        return Outcome::failure(result.error);
     }
     return Outcome::success("Saved " + file_.string());
 }
