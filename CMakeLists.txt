@@ -153,6 +153,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/reference_tests.cpp
         tests/restore_tests.cpp
         tests/session_tests.cpp
+        tests/set_in_submodel_script_tests.cpp
         tests/set_in_submodel_tests.cpp
         tests/shell_tests.cpp
         tests/snapshot_tests.cpp

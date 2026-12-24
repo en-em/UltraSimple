@@ -65,7 +65,8 @@ Only the box can be created from text commands so far.
 - **`set` on a name inside a submodel edits the model that name leads to**, and its names are
   resolved in that model, as if it were open in a window of its own (D56):
   `set foo.bar.baz.box1.height = 42` changes the file of `baz`, while
-  `set! foo.bar.baz.box1.height = 42` changes only the container's override. **Planned.**
+  `set! foo.bar.baz.box1.height = 42` changes only the container's override. `set` is built
+  (PR 78, PR 79); `set!` is **Planned**.
 - A child's own expressions refer only to names inside the child. Its values can still
   depend on its container, because an override replaces a child parameter with an expression
   written in the container. Cycles can therefore cross models; they are detected and
