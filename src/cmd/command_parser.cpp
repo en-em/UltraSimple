@@ -93,6 +93,21 @@ void check_name(const std::string& verb, const std::string& text) {
     }
 }
 
+// A path of names separated by dots: name, name.field, or a path through
+// submodels such as foo.bar.box1.height. Which part is which is decided against
+// the model, not here.
+void check_path(const std::string& verb, const std::string& path) {
+    for (std::size_t start = 0;;) {
+        const std::size_t dot = path.find('.', start);
+        if (dot == std::string::npos) {
+            check_name(verb, path.substr(start));
+            return;
+        }
+        check_name(verb, path.substr(start, dot - start));
+        start = dot + 1;
+    }
+}
+
 // Splits the text between the outer parentheses at top-level commas.
 std::vector<std::string> split_top_level(std::string_view inner) {
     std::vector<std::string> parts;
@@ -193,18 +208,7 @@ SetCommand parse_set(std::string_view rest) {
     if (left.empty()) {
         fail("set", "missing target (usage: set target = expression)");
     }
-    // A target is a path of names separated by dots: name, name.field, or a
-    // path through submodels such as foo.bar.box1.height. Which part is which is
-    // decided against the model, not here.
-    for (std::size_t start = 0;;) {
-        const std::size_t dot = left.find('.', start);
-        if (dot == std::string::npos) {
-            check_name("set", left.substr(start));
-            break;
-        }
-        check_name("set", left.substr(start, dot - start));
-        start = dot + 1;
-    }
+    check_path("set", left);
 
     SetCommand command;
     command.target = left;
@@ -215,6 +219,39 @@ SetCommand parse_set(std::string_view rest) {
         command.value = right;
     }
     return command;
+}
+
+// set! path = expression: an override of a parameter or a dimension of a child.
+OverrideCommand parse_override(std::string_view rest) {
+    const std::string usage = "set! submodel.target = expression";
+    std::string left;
+    std::string right;
+    split_assignment(rest, "set!", usage, left, right);
+    if (left.empty()) {
+        fail("set!", "missing target (usage: " + usage + ")");
+    }
+    check_path("set!", left);
+    if (left.find('.') == std::string::npos) {
+        fail("set!", "'" + left +
+                         "' does not pass through a submodel; use 'set " + left +
+                         " = ...' to change a value of this model");
+    }
+    if (is_single_group(right) && split_top_level(std::string_view(right).substr(
+                                      1, right.size() - 2)).size() > 1) {
+        fail("set!", "an override takes one expression; override a dimension with its field "
+                     "name, for example set! leg.foot.width = 2");
+    }
+    return OverrideCommand{left, right};
+}
+
+// One path, for unset!, hide and show.
+std::string parse_path_argument(std::string_view rest, const std::string& verb) {
+    const std::vector<std::string> words = words_only(rest, verb);
+    if (words.size() != 1) {
+        fail(verb, "usage: " + verb + " submodel.target");
+    }
+    check_path(verb, words[0]);
+    return words[0];
 }
 
 // Reads "key = value" at tokens[i]; returns the value token and advances i.
@@ -510,6 +547,10 @@ Command parse_command(const std::string& verb, std::string_view rest) {
     if (verb == "cs") return parse_cs(rest);
     if (verb == "sub") return parse_sub(rest);
     if (verb == "set") return parse_set(rest);
+    if (verb == "set!") return parse_override(rest);
+    if (verb == "unset!") return UnsetCommand{parse_path_argument(rest, verb)};
+    if (verb == "hide") return HideCommand{parse_path_argument(rest, verb)};
+    if (verb == "show") return ShowCommand{parse_path_argument(rest, verb)};
     if (verb == "attr") return parse_attr(rest);
     if (verb == "unattr") return parse_unattr(rest);
     if (verb == "rename") return parse_rename(rest);
@@ -544,7 +585,12 @@ ParseOutcome parse_line(std::string_view line) {
         if (length == 0) {
             fail("", "expected a command, found '" + text.substr(0, 1) + "'");
         }
-        const std::string verb = text.substr(0, length);
+        std::string verb = text.substr(0, length);
+        // 'set!' and 'unset!' end in an exclamation mark.
+        if ((verb == "set" || verb == "unset") && length < text.size() && text[length] == '!') {
+            verb += '!';
+            ++length;
+        }
         return ParseOutcome{parse_command(verb, std::string_view(text).substr(length)), {}};
     } catch (const ParseError& error) {
         return ParseOutcome{std::nullopt, error.message};
