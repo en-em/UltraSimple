@@ -13,6 +13,7 @@
 #include "cmd/command_parser.hpp"
 #include "cmd/edit_support.hpp"
 #include "cmd/workspace.hpp"
+#include "core/dimension_fields.hpp"
 #include "core/evaluator.hpp"
 #include "core/expression_text.hpp"
 #include "io/file_util.hpp"
@@ -60,6 +61,70 @@ std::string shown_vector(const core::Document& document, core::ChildSource* chil
         parts.push_back(shown(document, children, value));
     }
     return "(" + joined(parts, ", ") + ")";
+}
+
+// The value that an override's target has in the file that defines it, with the
+// name of that file: "leg.usm" and "0.9".
+struct TargetValue {
+    std::string file;
+    std::string value;
+};
+
+std::optional<TargetValue> target_value(const core::Submodel& instance,
+                                        const core::Reference& target,
+                                        core::ChildSource* children) {
+    if (children == nullptr || target.empty()) {
+        return std::nullopt;
+    }
+    core::LoadedChild loaded = children->load(instance);
+    if (!loaded.ok()) {
+        return std::nullopt;
+    }
+    std::shared_ptr<const core::Document> scope = loaded.document;
+    std::shared_ptr<core::ChildSource> source = loaded.source;
+    std::string where = loaded.file_label;
+
+    const std::vector<core::Reference::Segment>& segments = target.segments();
+    const bool field = !segments.back().is_identity();
+    if (field && segments.size() < 2) {
+        return std::nullopt;
+    }
+    const std::size_t instances = field ? segments.size() - 2 : segments.size() - 1;
+    for (std::size_t i = 0; i < instances; ++i) {
+        const core::Submodel* inner = scope->submodel(segments[i].id);
+        if (inner == nullptr || source == nullptr) {
+            return std::nullopt;
+        }
+        loaded = source->load(*inner);
+        if (!loaded.ok()) {
+            return std::nullopt;
+        }
+        scope = loaded.document;
+        source = loaded.source;
+        where = loaded.file_label;
+    }
+
+    const core::Uuid& id = segments[instances].id;
+    std::string text;
+    if (field) {
+        const core::Shape* shape = scope->shape(id);
+        if (shape == nullptr) {
+            return std::nullopt;
+        }
+        const std::optional<std::size_t> index =
+            core::dimension_field_index(shape->type(), segments.back().name);
+        if (!index.has_value() || *index >= shape->dimensions().size()) {
+            return std::nullopt;
+        }
+        text = shape->dimensions()[*index];
+    } else {
+        const core::Parameter* parameter = scope->parameter(id);
+        if (parameter == nullptr) {
+            return std::nullopt;
+        }
+        text = parameter->source();
+    }
+    return TargetValue{where, shown(*scope, source.get(), text)};
 }
 
 // Every expression stored in an entity.
@@ -122,6 +187,34 @@ std::vector<core::Uuid> with_dependents(const core::Document& document, const co
     return result;
 }
 
+// An override whose expression uses something that is being deleted. Only the
+// override goes; the submodel that holds it stays (D44).
+struct DeadOverride {
+    core::Uuid instance;
+    core::Reference target;
+    std::string text;  // the instance and the label, such as "leg.h"
+};
+
+std::vector<DeadOverride> overrides_using(const core::Document& document,
+                                          const std::vector<core::Uuid>& doomed) {
+    std::vector<DeadOverride> result;
+    for (const core::Uuid& id : document.submodel_ids()) {
+        if (std::find(doomed.begin(), doomed.end(), id) != doomed.end()) {
+            continue;
+        }
+        const core::Submodel* instance = document.submodel(id);
+        for (const core::SubmodelOverride& item : instance->overrides()) {
+            for (const core::Uuid& gone : doomed) {
+                if (item.expression.find("@" + gone.str()) != std::string::npos) {
+                    result.push_back({id, item.target, instance->name() + "." + item.name});
+                    break;
+                }
+            }
+        }
+    }
+    return result;
+}
+
 const char* const kHelpText =
     "Commands:\n"
     "  param [name] = expression\n"
@@ -133,6 +226,10 @@ const char* const kHelpText =
     "  set name.field = (e1, e2, e3)  (vector fields: size, position, shift, rotate)\n"
     "  set sub.target = ...           (a name inside a submodel: edits the file of the model\n"
     "                                  it leads to; names in the value are looked up there)\n"
+    "  set! sub.target = expression   (override a parameter or a shape field of a submodel, at\n"
+    "                                  any depth, for this model only; the value is read here)\n"
+    "  unset! sub.target              (remove that override)\n"
+    "  hide sub.shape | show sub.shape  (hide or show a shape of a submodel, at any depth)\n"
     "  attr [shape.]key = value       (free text; \"...\" keeps leading or trailing spaces)\n"
     "  unattr [shape.]key             (no shape: an attribute of the model)\n"
     "  rename old new\n"
@@ -370,12 +467,21 @@ Outcome Session::run(const DeleteCommand& command) {
     for (const core::Uuid& id : doomed) {
         names.push_back(document_->entity(id)->name());
     }
+    const std::vector<DeadOverride> dead = overrides_using(*document_, doomed);
+    std::vector<std::string> dead_texts;
+    for (const DeadOverride& item : dead) {
+        dead_texts.push_back(item.text);
+    }
 
-    if (doomed.size() > 1 && !command.force) {
-        Outcome outcome = Outcome::failure(
-            "Deleting '" + command.name + "' would also delete: " +
-            joined(std::vector<std::string>(names.begin() + 1, names.end()), ", ") +
-            ". Use 'delete " + command.name + " force' to go ahead.");
+    if ((doomed.size() > 1 || !dead.empty()) && !command.force) {
+        std::vector<std::string> also(names.begin() + 1, names.end());
+        for (const std::string& text : dead_texts) {
+            also.push_back("the override " + text);
+        }
+        Outcome outcome = Outcome::failure("Deleting '" + command.name +
+                                           "' would also delete: " + joined(also, ", ") +
+                                           ". Use 'delete " + command.name +
+                                           " force' to go ahead.");
         outcome.confirmation_needed = true;
         return outcome;
     }
@@ -384,10 +490,19 @@ Outcome Session::run(const DeleteCommand& command) {
         for (const core::Uuid& id : doomed) {
             document_->remove_entity(id);
         }
+        for (const DeadOverride& item : dead) {
+            if (core::Submodel* instance = document_->submodel(item.instance)) {
+                instance->remove_override(item.target);
+            }
+        }
         if (std::find(doomed.begin(), doomed.end(), current_) != doomed.end()) {
             current_ = root_coordinate_system();
         }
-        return "Deleted " + joined(names, ", ");
+        std::string message = "Deleted " + joined(names, ", ");
+        if (!dead_texts.empty()) {
+            message += "; removed the override " + joined(dead_texts, ", ");
+        }
+        return message;
     });
 }
 
@@ -467,6 +582,14 @@ Outcome Session::run(const ListCommand&) {
 
     if (document.submodel_count() > 0) {
         const std::vector<UnresolvedSubmodel> unresolved = unresolved_submodels();
+        std::vector<StaleEntry> stale;
+        if (!base_directory_.empty()) {
+            try {
+                stale = find_stale(document, base_directory_ / file_.filename(), workspace_.get());
+            } catch (const std::exception&) {
+                stale.clear();
+            }
+        }
         out << "Submodels:\n";
         for (const core::Uuid& id : document.submodel_ids()) {
             const core::Submodel* instance = document.submodel(id);
@@ -480,6 +603,34 @@ Outcome Session::run(const ListCommand&) {
             out << "  " << instance->name() << " (submodel" << note << ") -> "
                 << instance->path() << " in "
                 << (system != nullptr ? system->name() : std::string("?")) << '\n';
+
+            for (const core::SubmodelOverride& item : instance->overrides()) {
+                out << "    " << item.name << " = " << shown(document, children, item.expression);
+                const std::optional<TargetValue> original =
+                    target_value(*instance, item.target, children);
+                if (original.has_value()) {
+                    out << "  (" << original->file << ": " << original->value << ")";
+                }
+                for (const StaleEntry& entry : stale) {
+                    if (!entry.is_hide && entry.submodel == id && entry.label == item.name) {
+                        out << "  [stale: " << entry.reason << "]";
+                    }
+                }
+                out << '\n';
+            }
+            if (!instance->hides().empty()) {
+                std::vector<std::string> hidden;
+                for (const core::SubmodelHide& hide : instance->hides()) {
+                    std::string text = hide.name;
+                    for (const StaleEntry& entry : stale) {
+                        if (entry.is_hide && entry.submodel == id && entry.label == hide.name) {
+                            text += " [stale: " + entry.reason + "]";
+                        }
+                    }
+                    hidden.push_back(text);
+                }
+                out << "    hidden: " << joined(hidden, ", ") << '\n';
+            }
         }
     }
 
