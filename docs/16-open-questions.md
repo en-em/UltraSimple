@@ -21,9 +21,9 @@ the decision in §4.
    overrides the attributes of a contained model.
    [#23](https://github.com/en-em/UltraSimple/issues/23)
 6. ~~**Override and hide commands.**~~ Resolved by D53 and D55
-   ([#21](https://github.com/en-em/UltraSimple/issues/21)); storage built in PR 71, the
-   implementation is open ([#68](https://github.com/en-em/UltraSimple/issues/68),
-   [#69](https://github.com/en-em/UltraSimple/issues/69)).
+   ([#21](https://github.com/en-em/UltraSimple/issues/21)) and built: storage in PR 71,
+   evaluation in PR 76 ([#68](https://github.com/en-em/UltraSimple/issues/68)), the commands
+   in PR 80 ([#69](https://github.com/en-em/UltraSimple/issues/69)).
 7. **Removing and replacing submodels.** `delete` already covers removal with dependents (D44);
    decide whether a command can change the path of an existing instance.
    [#27](https://github.com/en-em/UltraSimple/issues/27)
@@ -32,9 +32,10 @@ the decision in §4.
 9. ~~**Workspace of open models and `set` inside a submodel (D56).**~~ Resolved by D56 and
    built in PR 78 (the workspace, with the session on it, one history, the evaluator and the
    scene served from memory) and PR 79 (`set` inside a submodel, `save` of all changed models,
-   `quit` naming them), as [#74](https://github.com/en-em/UltraSimple/issues/74). What is left
-   of it: the hint to use `set!` in the error for a name the target model lacks, which comes
-   with [#69](https://github.com/en-em/UltraSimple/issues/69), and separate windows,
+   `quit` naming them), as [#74](https://github.com/en-em/UltraSimple/issues/74); the hint to
+   use `set!` came with PR 80 ([#69](https://github.com/en-em/UltraSimple/issues/69)). What is
+   left of it: a separate error for a command that names things in two models, which waits
+   for the other commands to accept hierarchical names, and separate windows,
    [#72](https://github.com/en-em/UltraSimple/issues/72).
 
 Items 1, 3 and 4 have no issue yet; they are not part of milestone 7.

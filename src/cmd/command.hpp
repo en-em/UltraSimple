@@ -78,6 +78,37 @@ struct UnattrCommand {
     bool operator==(const UnattrCommand&) const = default;
 };
 
+// set! path = expression
+// Overrides a parameter or a shape dimension of a child, at any depth (D53,
+// D55). The path starts with a submodel of this model: set! leg.foot.width = 0.3.
+// The value is an expression in this model's scope.
+struct OverrideCommand {
+    std::string target;
+    std::string expression;
+    bool operator==(const OverrideCommand&) const = default;
+};
+
+// unset! path
+// Removes the override of that path.
+struct UnsetCommand {
+    std::string target;
+    bool operator==(const UnsetCommand&) const = default;
+};
+
+// hide path
+// Hides a shape of a child, at any depth. Purely visual.
+struct HideCommand {
+    std::string target;
+    bool operator==(const HideCommand&) const = default;
+};
+
+// show path
+// Shows a shape that was hidden.
+struct ShowCommand {
+    std::string target;
+    bool operator==(const ShowCommand&) const = default;
+};
+
 struct RenameCommand {
     std::string from;
     std::string to;
@@ -124,6 +155,6 @@ using Command =
     std::variant<ParamCommand, BoxCommand, CoordinateSystemCommand, SubCommand, SetCommand,
                  AttrCommand, UnattrCommand, RenameCommand, DeleteCommand, MoveCommand,
                  UseCommand, ListCommand, UndoCommand, RedoCommand, SaveCommand, QuitCommand,
-                 HelpCommand>;
+                 HelpCommand, OverrideCommand, UnsetCommand, HideCommand, ShowCommand>;
 
 }  // namespace ultrasimple::cmd

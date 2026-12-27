@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "cmd/edit_support.hpp"
@@ -51,6 +52,30 @@ const core::Submodel* submodel_named(const core::Document& document, const std::
     } catch (const std::exception&) {
         return nullptr;
     }
+}
+
+// When a value of `set` is not valid in the model that is edited but is valid in
+// the current one, 'set!' is what the user probably wants: it overrides the
+// target with a value that is read in the current model (D56).
+std::string override_hint(const SetCommand& command, const core::Document& here,
+                          core::ChildSource* here_children, const core::Document& there,
+                          core::ChildSource* there_children) {
+    const std::string* text = std::get_if<std::string>(&command.value);
+    if (text == nullptr) {
+        return {};
+    }
+    try {
+        (void)stored(there, there_children, *text);
+        return {};
+    } catch (const std::exception&) {
+    }
+    try {
+        (void)stored(here, here_children, *text);
+    } catch (const std::exception&) {
+        return {};
+    }
+    return "; the value is valid in this model, so 'set! " + command.target + " = " + *text +
+           "' would override the target here with it";
 }
 
 // How many instances of the file `target` the model `document` has once every
@@ -194,7 +219,9 @@ Outcome Session::run(const SetCommand& command) {
         try {
             apply_set(target, target_children.get(), join_from(segments, next), command.value);
         } catch (const std::exception& error) {
-            throw EditError(label + ": " + error.what());
+            throw EditError(label + ": " + error.what() +
+                            override_hint(command, *document_, children_.get(), target,
+                                          target_children.get()));
         }
 
         // All or nothing: the model that was edited must evaluate on its own, and

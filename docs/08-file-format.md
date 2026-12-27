@@ -80,8 +80,9 @@ say so. An unresolved submodel is not skipped: it is kept, and saving does not c
 
 ### 8.3 Overrides and hides in the file (D53, D55)
 
-Built in PR 71 (storage and load warnings). Evaluation is #68 and the commands are #69.
-Each `submodels` entry may carry two more lists, absent meaning empty and always written:
+Storage and load warnings were built in PR 71, evaluation in PR 76 (#68) and the commands
+`set!`, `unset!`, `hide` and `show` in PR 80 (#69, section 9.4). Each `submodels` entry may
+carry two more lists, absent meaning empty and always written:
 
 ```json
 {"id": "...04", "name": "leg", "path": "leg.usm", "coordinate_system": "...01",
@@ -100,7 +101,7 @@ Each `submodels` entry may carry two more lists, absent meaning empty and always
   the id inside the file of the model that holds the entity, so a rename there changes
   nothing here.
 - `name` is only a label for messages and for a child that is unavailable, for example
-  `foot.height`.
+  `foot.height`. The commands set it to the names after the submodel, joined by dots.
 - `expr` is an expression in the container's scope, in identity form (D27, D52); it may use
   `@<submodel>.@<parameter>` references to children.
 - A target that is not a path of that shape (a name where an id is expected, a field name on

@@ -119,6 +119,10 @@ private:
     Outcome run(const CoordinateSystemCommand& command);
     Outcome run(const SubCommand& command);
     Outcome run(const SetCommand& command);
+    Outcome run(const OverrideCommand& command);
+    Outcome run(const UnsetCommand& command);
+    Outcome run(const HideCommand& command);
+    Outcome run(const ShowCommand& command);
     Outcome run(const AttrCommand& command);
     Outcome run(const UnattrCommand& command);
     Outcome run(const RenameCommand& command);

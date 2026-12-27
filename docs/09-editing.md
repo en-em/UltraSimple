@@ -15,6 +15,8 @@
 - `use` only moves the working coordinate system; it is not undoable.
 - A `set` that edits a nested model records the snapshot of that model (D56, PR 79): `undo`
   restores it, and `dirty()`, `save` and `quit` cover it (section 9.4).
+- `set!`, `unset!`, `hide` and `show` change this model only (they are stored in the
+  submodel entry), so each is one undo step of this model (PR 80).
 
 ### 9.1 Text command language
 
@@ -32,17 +34,17 @@ identifiers (letters, digits, `_`, not starting with a digit). Vectors are writt
 | `set name.field = expr` | Change `width`, `height`, `depth`, `color` or `opacity` of a box |
 | `set name.field = (a, b, c)` | Change `size` or `position` of a box, `shift` or `rotate` of a coordinate system |
 | `set sub.name = expr`, `set sub.sub.name.field = expr` | Change a value inside a submodel, at any depth (D56, PR 79). The command edits the model that holds it, and names in the value are resolved in that model; see section 9.4 |
-| `set! sub.name = expr`, `set! sub.shape.field = expr` | **Planned (D53, D55).** Override a parameter or a dimension of a child, at any depth, with an expression of this model; see section 9.4 |
-| `unset! sub.name`, `unset! sub.shape.field` | **Planned (D53, D55).** Remove the override |
-| `hide sub.shape`, `show sub.shape` | **Planned (D53, D55).** Hide or show a shape of a child, at any depth |
+| `set! sub.name = expr`, `set! sub.shape.field = expr` | Override a parameter or a dimension of a child, at any depth, with an expression of this model (D53, D55, PR 80); see section 9.4 |
+| `unset! sub.name`, `unset! sub.shape.field` | Remove the override; an error if there is none (PR 80) |
+| `hide sub.shape`, `show sub.shape` | Hide or show a shape of a child, at any depth; hiding a hidden shape or showing a shape that is not hidden is an error (PR 80) |
 | `attr key = value` | Set a text attribute of the model, replacing any value the key already had (D49) |
 | `attr shape.key = value` | Set a text attribute of a shape; the shape is the part before the first dot |
 | `unattr key`, `unattr shape.key` | Remove an attribute; it is an error if there is no such key |
 | `rename old new` | Rename any entity; expressions keep working |
-| `delete name [force]` | Delete with dependents (D44) |
+| `delete name [force]` | Delete with dependents (D44); overrides that use the deleted name go too (section 9.4) |
 | `move shape to cs` | Place a shape in another coordinate system (D45) |
 | `use cs` | Set the working coordinate system for new boxes and systems |
-| `list` | Show coordinate systems, parameters (with values), shapes with their attributes, submodels, and the model's attributes |
+| `list` | Show coordinate systems, parameters (with values), shapes with their attributes, submodels with their overrides and hides, and the model's attributes |
 | `undo`, `redo` | Step through the history |
 | `save` | Write the model file, and every other open model that has unsaved changes |
 | `quit` | Leave; `edit` warns once if there are unsaved changes and names the files |
@@ -102,10 +104,11 @@ that branch and is not a problem of this submodel.
 
 What is stored. The file has an optional top-level `submodels` array, always written; the
 format stays version 1 (D38). Each entry has `id`, `name`, `path` (as written) and
-`coordinate_system`, and the `overrides` and `hidden` lists of §8.3 (built in PR 71; their
-commands are planned). Tombstones have the kind `submodel`. Undo restores the instance record.
-The child's geometry is regenerated and never saved (D14). Deleting a coordinate system also
-deletes the submodels placed in it (D44), and `rename` works as for other entities.
+`coordinate_system`, and the `overrides` and `hidden` lists of §8.3 (stored since PR 71, set
+by the commands of section 9.4). Tombstones have the kind `submodel`. Undo restores the
+instance record. The child's geometry is regenerated and never saved (D14). Deleting a
+coordinate system also deletes the submodels placed in it (D44), and `rename` works as for
+other entities.
 
 Unresolved instances (D51). Loading checks every child file. A submodel whose file is missing
 (`file not found`), unreadable, invalid (`not a valid model file: ...`), does not evaluate
@@ -129,9 +132,9 @@ Tracking: [#17](https://github.com/en-em/UltraSimple/issues/17),
 
 `set` inside a submodel (D56) is built ([#74](https://github.com/en-em/UltraSimple/issues/74),
 PR 78 and PR 79). The commands for overrides and hides, `set!`, `unset!`, `hide` and `show`,
-are **Planned** ([#69](https://github.com/en-em/UltraSimple/issues/69)); their storage (§8.3,
-PR 71) and evaluation ([#68](https://github.com/en-em/UltraSimple/issues/68), PR 76) are
-built.
+are built too ([#69](https://github.com/en-em/UltraSimple/issues/69), PR 80), on the storage
+(§8.3, PR 71) and the evaluation ([#68](https://github.com/en-em/UltraSimple/issues/68),
+PR 76).
 
 ```
 set! leg.height = table_height / 2            override a parameter of submodel leg
@@ -144,12 +147,28 @@ show leg.foot                                 show it again
 ```
 
 - The path starts with a submodel of this model and passes through submodels; the last name
-  is a parameter or a shape field (`set!`, `unset!`) or a shape (`hide`, `show`). It can be
-  anything that §7.1 lets an expression read.
+  is a parameter or a shape field (`set!`, `unset!`) or a shape (`hide`, `show`). Names are
+  translated to ids by walking down through the files of the children, so what is stored
+  is a path of ids (§8.3) and a rename anywhere keeps it working. The label stored with it is
+  the names after the first one, such as `foot.width`.
 - The value of `set!` is an expression in the container's scope. It may use the container's
-  parameters and values read from children (`leg.width`, `other.height`, `a.b.height`).
-- The target must be a pure number in the file that defines it (D5). Overriding one that is
-  an expression, one that does not exist or a field the shape does not have is an error.
+  parameters and values read from children (`leg.width`, `other.height`, `a.b.height`). It is
+  one expression: a vector such as `(1, 2, 3)` is refused, and so are positions, shifts and
+  rotations, which a reference cannot name yet.
+- The target must be a pure number in the file that defines it (D5). A shape field is named by
+  its field name; a shape type that lacks the field gets an error that lists the fields it
+  has (`shape 'foot' of leg.usm has no field 'radius' (it has: width, height, depth)`).
+- Setting an override that already exists replaces it (`Replaced the override of leg.h`).
+  `unset!` of a path that has no override is an error. If the name in the path no longer
+  exists in the child (the entry went stale because the parameter was deleted there),
+  `unset!` and `show` find the entry by its stored label, so it can still be removed.
+- `set!` with a path that does not pass through a submodel fails with a hint to use `set`:
+  `set! height = 1` is refused when the line is read, and `set! t.h = 1`, where `t` is a
+  parameter of this model, is refused with `'t' is a parameter, not a submodel ...`.
+- Errors name things, never ids: an unknown submodel, parameter, shape or field; an
+  unresolved submodel anywhere on the path (D51); a target that is not a plain number; a
+  cycle (the message of the evaluator, with the path across instances). A failed command
+  changes nothing (D43).
 - When a model in between overrides the same value, the outermost override wins; the inner
   one stays stored (D55).
 - The override replaces the expression in that chain of instances only. If the child has
@@ -157,11 +176,16 @@ show leg.foot                                 show it again
   instance. If the container sets `child.width = child.height`, that is a cycle and the
   command fails with the path (D54).
 - `list` shows, under the instance, one line per override and one for hides:
-  `height = table_height / 2  (leg.usm: 0.9)`, `hidden: foot`. A stale override is marked:
-  `height = 0.7  [stale: parameter deleted in leg.usm]`. Deep targets show the path of
-  names, for example `foot.width = 0.3`.
-- Undo and redo cover all four commands, `rename` of a submodel changes nothing stored, and
-  deleting the submodel deletes its overrides and hides.
+  `height = table_height / 2  (leg.usm: 0.9)`, `hidden: foot`. The part in parentheses is
+  the value the target has in the file that defines it. A stale override is marked:
+  `height = 0.7  [stale: parameter deleted in leg.usm]`, and a stale hide is marked after its
+  name in the `hidden:` line. Deep targets show the path of names, for example
+  `foot.width = 0.3`.
+- Undo and redo cover all four commands, `rename` of a submodel or of a container parameter
+  changes nothing stored, and deleting the submodel deletes its overrides and hides.
+- Deleting a container parameter (or anything) that an override expression uses asks for
+  confirmation, naming the override (`Deleting 't' would also delete: the override leg.h`),
+  and with `force` removes only that override; the submodel stays (D44).
 
 **`set` inside a submodel (D56).** `set` with a path that passes through a submodel edits the
 model at the end of the path, as if it were open in a window of its own:
@@ -180,9 +204,11 @@ model at the end of the path, as if it were open in a window of its own:
   names the file.
 - `set foo.bar.baz.box1.height = 42` is fine. `set foo.bar.baz.box1.height = param1` fails
   unless `baz` has a name `param1`; the message starts with the file (`baz.usm: ...`) and names
-  the unknown name. The hint to use `set!`, which evaluates its value here, comes with
-  [#69](https://github.com/en-em/UltraSimple/issues/69), and so does a separate error for a
-  command that names things in two models.
+  the unknown name. If the value is valid in this model, the message ends with a hint:
+  `the value is valid in this model, so 'set! foo.bar.baz.box1.height = param1' would
+  override the target here with it` (PR 80). There is no separate error yet for a command
+  that names things in two models; the hint covers the common case, and the error comes
+  when the other commands accept such paths.
 - The message of a successful `set` names the file that changed and how many instances of it
   this model has, counted once everything is expanded and with files matched by identity, so
   the same file reached by two paths counts as one model: `baz.usm changed; used once in this

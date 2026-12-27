@@ -25,6 +25,7 @@ add_library(ultrasimple_core
     src/core/document.cpp
     src/core/document_restore.cpp
     src/core/evaluator.cpp
+    src/core/evaluator_chain.cpp
     src/core/expression_text.cpp
     src/core/parameter.cpp
     src/core/pure_expression.cpp
@@ -78,6 +79,7 @@ add_library(ultrasimple_session
     src/cmd/file_child_source.cpp
     src/cmd/session.cpp
     src/cmd/session_attributes.cpp
+    src/cmd/session_overrides.cpp
     src/cmd/session_set.cpp
     src/cmd/session_submodels.cpp
     src/cmd/submodel_check.cpp
@@ -134,6 +136,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/geom_guides_tests.cpp
         tests/geom_math_tests.cpp
         tests/geom_mesh_tests.cpp
+        tests/geom_override_scene_tests.cpp
         tests/geom_scene_bounds_tests.cpp
         tests/geom_scene_tests.cpp
         tests/geom_submodel_scene_tests.cpp
@@ -145,6 +148,9 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/nested_evaluator_tests.cpp
         tests/nested_scene_tests.cpp
         tests/nested_session_tests.cpp
+        tests/override_command_parser_tests.cpp
+        tests/override_command_script_tests.cpp
+        tests/override_command_tests.cpp
         tests/override_evaluator_tests.cpp
         tests/override_storage_tests.cpp
         tests/persistence_flow_tests.cpp
