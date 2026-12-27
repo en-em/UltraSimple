@@ -60,3 +60,5 @@ One file per decision. Do not delete resolved decisions; add a new file and, if 
 | [D54](D054-evaluation-across-models.md) | Evaluation across models | Accepted; built (PR 65 for reads, PR 76 for overrides) |
 | [D55](D055-overrides-and-hides-at-any-depth.md) | Overrides and hides at any depth | Accepted; built (storage PR 71, evaluation PR 76, commands PR 80) |
 | [D56](D056-set-resolves-names-in-the-target-model.md) | set resolves names in the target model | Accepted; built (PR 78, PR 79, the `set!` hint in PR 80) |
+| [D57](D057-several-models-active-model-and-windows.md) | Several models: the active model and separate windows | Accepted; not built (#82, #83) |
+| [D58](D058-editing-bar-pinned-parameters-and-selection.md) | Editing bar, pinned parameters and selection | Accepted; not built (#84, #85) |
