@@ -56,7 +56,7 @@ One file per decision. Do not delete resolved decisions; add a new file and, if 
 | [D50](D050-the-sub-command-and-path-base.md) | The sub command and path base | Accepted |
 | [D51](D051-unresolved-submodels.md) | Unresolved submodels | Accepted |
 | [D52](D052-nested-references.md) | Nested references | Accepted |
-| [D53](D053-overrides-and-hides.md) | Overrides and hides | Accepted; storage built (PR 71), evaluation built (PR 76), commands planned |
+| [D53](D053-overrides-and-hides.md) | Overrides and hides | Accepted; built (storage PR 71, evaluation PR 76, commands PR 80) |
 | [D54](D054-evaluation-across-models.md) | Evaluation across models | Accepted; built (PR 65 for reads, PR 76 for overrides) |
-| [D55](D055-overrides-and-hides-at-any-depth.md) | Overrides and hides at any depth | Accepted; storage built (PR 71), evaluation built (PR 76), commands planned |
-| [D56](D056-set-resolves-names-in-the-target-model.md) | set resolves names in the target model | Accepted; built (PR 78, PR 79), the `set!` hint waits for #69 |
+| [D55](D055-overrides-and-hides-at-any-depth.md) | Overrides and hides at any depth | Accepted; built (storage PR 71, evaluation PR 76, commands PR 80) |
+| [D56](D056-set-resolves-names-in-the-target-model.md) | set resolves names in the target model | Accepted; built (PR 78, PR 79, the `set!` hint in PR 80) |

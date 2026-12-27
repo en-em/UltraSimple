@@ -6,8 +6,8 @@
   (PR 29, PR 31). Expressions can read parameters and box dimensions through submodels to
   any depth (PR 65). The MIT license is in place (PR 15).
 - A model can be created, edited with text commands (boxes, coordinate systems, parameters,
-  color, opacity, text attributes and submodels), undone, saved, loaded and evaluated from the
-  command line.
+  color, opacity, text attributes, submodels, and overrides and hides of submodels), undone,
+  saved, loaded and evaluated from the command line.
 - Designed on 14 Dec 2026: nested references (D52, built in PR 65), override and hide
   commands (D53) and evaluation over an expanded graph (D54, built in PR 65 for nested reads
   and in PR 76 for overrides). D30 was redone because cycles can span models.
@@ -27,7 +27,11 @@
   current model still evaluate, with `save` writing every changed model, `quit` naming the
   unsaved files, child checks that see unsaved edits, and a count of overrides that became
   stale (PR 79).
-- Next, in milestone 7 ([#16](https://github.com/en-em/UltraSimple/issues/16)): the `set!`,
-  `unset!`, `hide` and `show` commands ([#69](https://github.com/en-em/UltraSimple/issues/69)),
-  which also give the error of `set` its hint to use `set!`. Attributes on submodels,
-  changing a path and the reload prompt still need design.
+- Built in PR 80 ([#69](https://github.com/en-em/UltraSimple/issues/69), D53, D55): the
+  commands `set!`, `unset!`, `hide` and `show`, at any depth and on shape dimensions, with
+  named errors, undo and redo, `list` lines for overrides and hides with stale marks, the
+  removal of an override when a container parameter that it uses is deleted, and the hint to
+  use `set!` in the error of `set` when the value fits only this model.
+- Next, in milestone 7 ([#16](https://github.com/en-em/UltraSimple/issues/16)): attributes
+  on submodels, changing a path and the reload prompt still need design. Showing overridden
+  and hidden results in the scene is [#45](https://github.com/en-em/UltraSimple/issues/45).
