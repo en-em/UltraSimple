@@ -147,6 +147,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/nested_scene_tests.cpp
         tests/nested_session_tests.cpp
         tests/override_command_parser_tests.cpp
+        tests/override_command_script_tests.cpp
         tests/override_command_tests.cpp
         tests/override_evaluator_tests.cpp
         tests/override_storage_tests.cpp
