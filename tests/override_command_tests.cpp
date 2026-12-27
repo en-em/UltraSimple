@@ -431,7 +431,8 @@ TEST(set_suggests_set_bang_when_the_value_only_fits_this_model) {
 }
 
 TEST(help_lists_the_four_commands) {
-    Session session(core::Document(), std::filesystem::path());
+    // Braces: with parentheses both arguments would read as function types.
+    Session session{core::Document(), std::filesystem::path()};
     const Outcome help = ok(session, "help");
     CHECK(contains(help.message, "set! "));
     CHECK(contains(help.message, "unset! "));
