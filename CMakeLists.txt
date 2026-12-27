@@ -25,6 +25,7 @@ add_library(ultrasimple_core
     src/core/document.cpp
     src/core/document_restore.cpp
     src/core/evaluator.cpp
+    src/core/evaluator_chain.cpp
     src/core/expression_text.cpp
     src/core/parameter.cpp
     src/core/pure_expression.cpp
@@ -135,6 +136,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/geom_guides_tests.cpp
         tests/geom_math_tests.cpp
         tests/geom_mesh_tests.cpp
+        tests/geom_override_scene_tests.cpp
         tests/geom_scene_bounds_tests.cpp
         tests/geom_scene_tests.cpp
         tests/geom_submodel_scene_tests.cpp

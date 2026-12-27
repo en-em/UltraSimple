@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "core/child_source.hpp"
+#include "core/reference.hpp"
+#include "core/submodel.hpp"
 #include "geom/transform.hpp"
 #include "io/file_util.hpp"
 #include "io/json_format.hpp"
@@ -47,11 +49,60 @@ int hex_value(char c) {
     return -1;
 }
 
+// A container whose hides cover the model that is being added: `instance` is the
+// submodel entry that holds the hides, `below` the instances to pass through
+// from it to the model (empty when the model is the instance itself).
+struct HideFrame {
+    const core::Submodel* instance = nullptr;
+    std::vector<core::Uuid> below;
+};
+
+// Where a model sits when it is an instance of another one: `root` is the
+// evaluator of the outermost model and `chain` the instances that lead here, so
+// the numbers come from `root` with every override applied; `hides` are the
+// containers' hides. All null for the model being shown itself.
+struct Where {
+    const core::ModelEvaluator* root = nullptr;
+    const core::InstanceChain* chain = nullptr;
+    const std::vector<HideFrame>* hides = nullptr;
+};
+
+bool is_hidden(const Where& where, const core::Uuid& shape) {
+    if (where.hides == nullptr) {
+        return false;
+    }
+    for (const HideFrame& frame : *where.hides) {
+        std::vector<core::Reference::Segment> segments;
+        for (const core::Uuid& id : frame.below) {
+            segments.push_back(core::Reference::Segment::make_identity(id));
+        }
+        segments.push_back(core::Reference::Segment::make_identity(shape));
+        if (frame.instance->is_hidden(core::Reference::from_segments(std::move(segments)))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::optional<double> dimension_of(const core::ModelEvaluator& evaluator, const Where& where,
+                                   const core::Uuid& shape, std::size_t index) {
+    if (where.root != nullptr && where.chain != nullptr) {
+        if (const auto value = where.root->dimension_value(*where.chain, shape, index)) {
+            return value;
+        }
+    }
+    return evaluator.dimension_value(shape, index);
+}
+
 // Adds the drawable shapes of one model. `base` places the model in the world
 // and `prefix` is the instance path that leads to it ("" or "leg2/").
 void add_shapes(const core::Document& document, const core::ModelEvaluator& evaluator,
-                const Mat4& base, const std::string& prefix, SceneResult& result) {
+                const Mat4& base, const std::string& prefix, const Where& where,
+                SceneResult& result) {
     for (const core::Uuid& id : document.shape_ids()) {
+        if (is_hidden(where, id)) {
+            continue;
+        }
         ++result.scene.shape_total;
 
         const core::Shape* shape = document.shape(id);
@@ -67,7 +118,7 @@ void add_shapes(const core::Document& document, const core::ModelEvaluator& eval
         double dimensions[3];
         bool evaluated = true;
         for (std::size_t i = 0; i < 3; ++i) {
-            const auto value = evaluator.dimension_value(id, i);
+            const auto value = dimension_of(evaluator, where, id, i);
             if (!value.has_value()) {
                 evaluated = false;
                 break;
@@ -83,7 +134,8 @@ void add_shapes(const core::Document& document, const core::ModelEvaluator& eval
             continue;
         }
 
-        const MatrixResult placement = shape_matrix(document, evaluator, id);
+        const MatrixResult placement =
+            shape_matrix(document, evaluator, id, where.root, where.chain);
         if (!placement.matrix.has_value()) {
             result.warnings.push_back(label + ": " + placement.error + ", is not drawn");
             continue;
@@ -130,10 +182,13 @@ bool is_being_included(const std::vector<fs::path>& chain, const fs::path& file)
 // Adds the shapes of the submodel instances of one model, and of the instances
 // inside them. `chain` holds the files being included, outermost first, the
 // file of `document` last. `children` loads the submodel files of `document`.
+// `root` is the evaluator of the outermost model, `instances` the instances that
+// lead from it to `document` and `frames` the hides of the containers on the way.
 void add_submodels(const core::Document& document, const core::ModelEvaluator& evaluator,
                    const fs::path& container_file, const Mat4& base, const std::string& prefix,
                    core::ChildSource* children, std::vector<fs::path>& chain,
-                   SceneResult& result) {
+                   const core::ModelEvaluator& root, const core::InstanceChain& instances,
+                   const std::vector<HideFrame>& frames, SceneResult& result) {
     for (const core::Uuid& id : document.submodel_ids()) {
         const core::Submodel* submodel = document.submodel(id);
         const std::string instance = prefix + submodel->name();
@@ -154,31 +209,45 @@ void add_submodels(const core::Document& document, const core::ModelEvaluator& e
         }
 
         const MatrixResult placement =
-            world_matrix(document, evaluator, submodel->coordinate_system());
+            world_matrix(document, evaluator, submodel->coordinate_system(), &root, &instances);
         if (!placement.matrix.has_value()) {
             skip(placement.error);
             continue;
         }
 
+        // With a source the child comes from it: a model that is open in the
+        // session is read from memory, with its unsaved edits. A copy is made,
+        // because evaluating stores results in the document.
         std::optional<io::LoadResult> loaded;
-        try {
-            loaded.emplace(io::build_document(io::parse_json_text(io::read_text_file(file))));
-        } catch (const std::exception& error) {
-            skip(std::string("cannot load the file: ") + error.what());
-            continue;
-        }
-        for (const std::string& warning : loaded->warnings) {
-            result.warnings.push_back("submodel '" + instance + "': " + warning);
+        std::shared_ptr<core::ChildSource> child_source;
+        if (children != nullptr) {
+            core::LoadedChild child = children->load(*submodel);
+            if (!child.ok()) {
+                skip("cannot load the file: " + child.problem);
+                continue;
+            }
+            try {
+                loaded.emplace(io::build_document(io::snapshot(*child.document)));
+            } catch (const std::exception& error) {
+                skip(std::string("cannot load the file: ") + error.what());
+                continue;
+            }
+            child_source = child.source;
+        } else {
+            try {
+                loaded.emplace(io::build_document(io::parse_json_text(io::read_text_file(file))));
+            } catch (const std::exception& error) {
+                skip(std::string("cannot load the file: ") + error.what());
+                continue;
+            }
+            for (const std::string& warning : loaded->warnings) {
+                result.warnings.push_back("submodel '" + instance + "': " + warning);
+            }
         }
 
         // The child's own expressions may read from its submodels, so its
         // evaluator needs the source of the child's files, and so do the
         // instances inside it.
-        std::shared_ptr<core::ChildSource> child_source;
-        if (children != nullptr) {
-            child_source = children->load(*submodel).source;
-        }
-
         core::ModelEvaluator child_evaluator(loaded->document, child_source.get());
         const core::EvaluationReport report = child_evaluator.evaluate();
         if (!report.ok()) {
@@ -186,12 +255,21 @@ void add_submodels(const core::Document& document, const core::ModelEvaluator& e
             continue;
         }
 
+        core::InstanceChain child_instances = instances;
+        child_instances.push_back(id);
+        std::vector<HideFrame> child_frames = frames;
+        for (HideFrame& frame : child_frames) {
+            frame.below.push_back(id);
+        }
+        child_frames.push_back(HideFrame{submodel, {}});
+
         const Mat4 child_base = base * *placement.matrix;
-        add_shapes(loaded->document, child_evaluator, child_base, instance + "/", result);
+        const Where where{&root, &child_instances, &child_frames};
+        add_shapes(loaded->document, child_evaluator, child_base, instance + "/", where, result);
 
         chain.push_back(file);
         add_submodels(loaded->document, child_evaluator, file, child_base, instance + "/",
-                      child_source.get(), chain, result);
+                      child_source.get(), chain, root, child_instances, child_frames, result);
         chain.pop_back();
     }
 }
@@ -216,7 +294,7 @@ std::optional<std::array<float, 3>> parse_color(std::string_view text) {
 
 SceneResult build_scene(const core::Document& document, const core::ModelEvaluator& evaluator) {
     SceneResult result;
-    add_shapes(document, evaluator, Mat4::identity(), "", result);
+    add_shapes(document, evaluator, Mat4::identity(), "", Where{}, result);
     return result;
 }
 
@@ -224,11 +302,13 @@ SceneResult build_scene(const core::Document& document, const core::ModelEvaluat
                         const std::filesystem::path& container_file,
                         core::ChildSource* children) {
     SceneResult result;
-    add_shapes(document, evaluator, Mat4::identity(), "", result);
+    add_shapes(document, evaluator, Mat4::identity(), "", Where{}, result);
 
     std::vector<fs::path> chain{container_file};
+    const core::InstanceChain no_instances;
+    const std::vector<HideFrame> no_frames;
     add_submodels(document, evaluator, container_file, Mat4::identity(), "", children, chain,
-                  result);
+                  evaluator, no_instances, no_frames, result);
     return result;
 }
 

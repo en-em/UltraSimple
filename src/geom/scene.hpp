@@ -38,7 +38,8 @@ struct Scene {
     std::vector<SceneShape> shapes;
     // How many shapes the models that were read contain, drawn or not, the
     // shapes of submodels included. A submodel that cannot be read adds nothing
-    // here. At least `shapes.size()`.
+    // here, and neither does a shape that a container hides. At least
+    // `shapes.size()`.
     std::size_t shape_total = 0;
 };
 
@@ -59,16 +60,18 @@ struct SceneResult {
 
 // The same, and the shapes of the submodel instances are added too.
 // `container_file` is the file the model was loaded from; relative submodel
-// paths are resolved against its folder (D50). Each child file is loaded and
-// evaluated on its own, and nested submodels are followed. A child that cannot
-// be read, is not a valid model, does not evaluate, or would include a file
-// that is already being included contributes nothing and is named in a warning
-// (D51). Overrides and hides are not applied yet: each child is shown as its
-// own file defines it.
+// paths are resolved against its folder (D50). Nested submodels are followed. A
+// child that cannot be read, is not a valid model, does not evaluate, or would
+// include a file that is already being included contributes nothing and is
+// named in a warning (D51).
 //
 // `children` is the source of the model's submodel files that `evaluator` used
-// (see ModelEvaluator). A child whose own expressions read from its submodels
-// needs it to evaluate; without it such a child is reported as not evaluating.
+// (see ModelEvaluator). When it is given, a child is taken from it, so a model
+// that is open in the session is seen with its unsaved edits, and the numbers
+// of a shape inside an instance are read from `evaluator` by the chain of
+// instances, so the overrides of the containers apply (D53, D55). Shapes that a
+// container hides are left out. Without `children`, each child is read from its
+// file and shown as that file defines it.
 [[nodiscard]] SceneResult build_scene(const core::Document& document,
                                       const core::ModelEvaluator& evaluator,
                                       const std::filesystem::path& container_file,

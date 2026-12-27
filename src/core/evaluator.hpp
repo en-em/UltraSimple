@@ -79,6 +79,18 @@ public:
     [[nodiscard]] std::optional<double> position_value(const Uuid& shape,
                                                        std::size_t axis) const;
 
+    // The placement numbers inside the instance that `chain` leads to (defined
+    // in evaluator_chain.cpp). The empty chain is this model.
+    [[nodiscard]] std::optional<double> shift_value(const InstanceChain& chain,
+                                                    const Uuid& coordinate_system,
+                                                    std::size_t axis) const;
+    [[nodiscard]] std::optional<double> rotate_value(const InstanceChain& chain,
+                                                     const Uuid& coordinate_system,
+                                                     std::size_t axis) const;
+    [[nodiscard]] std::optional<double> position_value(const InstanceChain& chain,
+                                                       const Uuid& shape,
+                                                       std::size_t axis) const;
+
 private:
     Document& document_;
     ChildSource* children_;
