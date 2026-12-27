@@ -15,11 +15,14 @@ Modules (as built, with the main types):
   opacity), `FileChildSource` (loads child files for the evaluator), `Workspace` (the open
   models, see below), the edit code shared by all models (`edit_support`) and `Session`,
   which applies commands to the models of a workspace with undo/redo. **Done** for boxes,
-  coordinate systems, parameters, attributes, adding submodels and `set` inside a submodel.
+  coordinate systems, parameters, attributes, adding submodels, `set` inside a submodel and
+  the override and hide commands `set!`, `unset!`, `hide` and `show` (PR 80).
 - `app/` — command-line front end: `run_cli`, plus the interactive loop (`run_edit`) and the
   script runner (`run_script`). **Done** for `new`, `check`, `edit`, `run`.
-- `geom/` — primitive mesh generation, transforms. Planned.
-- `ui/` — window, viewport, panels, sliders, picking. Planned.
+- `geom/` — meshes for boxes, transforms, the scene of a model with its submodel instances,
+  overrides and hides applied (PR 80), camera and view. The other primitives have no mesh yet.
+- `ui/` — the window: viewport, camera control, the command field and its output. Panels,
+  sliders and picking are planned.
 
 Key structures:
 
@@ -46,7 +49,15 @@ Key structures:
   holds it, and the outermost one wins. Stale overrides and entries on or below an unresolved
   instance are ignored, and hides do not change evaluation. `parameter_value(chain, id)` and
   `dimension_value(chain, shape, index)` give the value inside an instance chain, for the
-  scene.
+  scene; `shift_value`, `rotate_value` and `position_value` take a chain too (PR 80).
+- `geom::build_scene` (PR 80, [#45](https://github.com/en-em/UltraSimple/issues/45)) — builds
+  the scene of a model that has been evaluated. With a child source it takes each child from
+  the source, so a model that is open in the session is seen with its unsaved edits, copies
+  it to evaluate it, and reads the numbers of its shapes and placements from the outermost
+  evaluator by instance chain, so the overrides of the containers apply. A shape is left out
+  when a container hides it; the hide is looked up by the path of ids from the container
+  that holds it. Without a source it reads each child from its file and shows it as that
+  file defines it. The window builds the scene again after every command that succeeds.
 - `cmd::Workspace` (D56, PR 78) — the models that are open at the same time. For each model,
   found by file identity: the document, its last loaded or saved snapshot and a revision that
   grows with every change. It serves child files to the evaluator and the scene from memory
@@ -59,7 +70,8 @@ Key structures:
   through a `shared_ptr` and refers to its current model by id, and it can be moved but not
   copied. It also keeps `base_directory()`, the folder of the model file, made absolute once
   when the session is created, `unresolved_submodels()` and `unsaved_files()`; the `sub`
-  command lives in `session_submodels.cpp` and `set` in `session_set.cpp`. `set` with a path
+  command lives in `session_submodels.cpp`, `set` in `session_set.cpp` and `set!`, `unset!`,
+  `hide` and `show` in `session_overrides.cpp`. `set` with a path
   through submodels opens the models on the way in the workspace and edits the last one with
   `apply_set`, the same code as for the current model (PR 79). Several sessions sharing one
   workspace, one per window, is future work ([#72](https://github.com/en-em/UltraSimple/issues/72)).

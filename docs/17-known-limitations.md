@@ -46,6 +46,15 @@
 - Child files are re-read on every `list` and on every edit that adds an expression referring
   to a submodel; there is no cache. The same holds for `set!`, `unset!`, `hide` and `show`,
   which walk the files of the children to translate names to ids.
+- The scene is built again from scratch after every command that succeeds. Each child is
+  copied and evaluated on its own, and again inside the expanded graph of the model, so a
+  model with many instances does more work per command.
+- The warnings that loading a child file produces are shown in the scene only for a child that
+  is read from its file; for a child that is open in the session the scene takes the
+  document from memory and shows none.
+- The chain accessors for shifts, rotations and positions in `evaluator_chain.cpp` build
+  the same keys as `evaluator.cpp` by hand; a test compares the empty chain with the
+  accessors without a chain, which catches a difference, but the format is written twice.
 - `list` can still show an identity for a hand-edited reference to an entity that was deleted
   in a child.
 - A cycle through the container file itself is found by file identity only when that file

@@ -32,6 +32,11 @@
   named errors, undo and redo, `list` lines for overrides and hides with stale marks, the
   removal of an override when a container parameter that it uses is deleted, and the hint to
   use `set!` in the error of `set` when the value fits only this model.
+- Built in PR 80 ([#45](https://github.com/en-em/UltraSimple/issues/45)): the scene shows
+  submodel instances as the session has them. A child is taken from the open models, so a
+  `set` inside a submodel shows at once, before `save`. Overrides apply to the dimensions,
+  positions, shifts and rotations of shapes inside an instance, the outermost one winning, and
+  hidden shapes are left out. Until then the scene read every child from its file and ignored
+  overrides and hides, so these commands changed nothing in the window.
 - Next, in milestone 7 ([#16](https://github.com/en-em/UltraSimple/issues/16)): attributes
-  on submodels, changing a path and the reload prompt still need design. Showing overridden
-  and hidden results in the scene is [#45](https://github.com/en-em/UltraSimple/issues/45).
+  on submodels, changing a path and the reload prompt still need design.
