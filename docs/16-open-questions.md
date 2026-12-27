@@ -6,6 +6,8 @@ attribute value type, the attribute commands and attributes on the model. Resolv
 milestone 7 so far: the `sub` command, the path base and unresolved children (D50, D51),
 nested references (D52), override and hide commands (D53), evaluation across instances
 (D54), overrides at any depth and on dimensions (D55) and `set` inside a submodel (D56).
+Decided but not built: several models and windows (D57) and the editing bar and selection
+(D58), under [#81](https://github.com/en-em/UltraSimple/issues/81).
 
 Still open. Items for milestone 7 are GitHub issues under
 [#16](https://github.com/en-em/UltraSimple/issues/16); discuss and settle them there, then record
@@ -35,7 +37,14 @@ the decision in §4.
    `quit` naming them), as [#74](https://github.com/en-em/UltraSimple/issues/74); the hint to
    use `set!` came with PR 80 ([#69](https://github.com/en-em/UltraSimple/issues/69)). What is
    left of it: a separate error for a command that names things in two models, which waits
-   for the other commands to accept hierarchical names, and separate windows,
-   [#72](https://github.com/en-em/UltraSimple/issues/72).
+   for the other commands to accept hierarchical names. Separate windows are now decided in
+   D57 ([#72](https://github.com/en-em/UltraSimple/issues/72)).
+10. **Several models and graphical editing (D57, D58).** Decided; to be built as
+    [#82](https://github.com/en-em/UltraSimple/issues/82) (active model),
+    [#83](https://github.com/en-em/UltraSimple/issues/83) (windows),
+    [#84](https://github.com/en-em/UltraSimple/issues/84) (editing bar) and
+    [#85](https://github.com/en-em/UltraSimple/issues/85) (picking). Left open inside them: how
+    a window shows the active model when it is not the viewed one, and the highlight style of a
+    selected shape.
 
 Items 1, 3 and 4 have no issue yet; they are not part of milestone 7.
