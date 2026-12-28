@@ -78,6 +78,7 @@ add_library(ultrasimple_session
     src/cmd/edit_support.cpp
     src/cmd/file_child_source.cpp
     src/cmd/session.cpp
+    src/cmd/session_active.cpp
     src/cmd/session_attributes.cpp
     src/cmd/session_overrides.cpp
     src/cmd/session_set.cpp
@@ -119,6 +120,8 @@ if(ULTRASIMPLE_BUILD_TESTS)
     enable_testing()
     add_executable(ultrasimple_tests
         tests/test_main.cpp
+        tests/active_model_scene_tests.cpp
+        tests/active_model_tests.cpp
         tests/appearance_tests.cpp
         tests/attribute_tests.cpp
         tests/expr_tests.cpp
@@ -128,6 +131,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/config_tests.cpp
         tests/console_tests.cpp
         tests/document_tests.cpp
+        tests/edit_command_parser_tests.cpp
         tests/edit_shell_tests.cpp
         tests/evaluator_tests.cpp
         tests/expression_text_tests.cpp

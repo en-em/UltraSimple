@@ -132,6 +132,16 @@ struct UseCommand {
     bool operator==(const UseCommand&) const = default;
 };
 
+// edit [path]
+// Makes the submodel at the end of `path` the active model: the one that the
+// other commands act on (D57). The path is a chain of submodel names, resolved
+// from the viewed model: edit foo, edit mid.inner. With no path the viewed model
+// becomes active again.
+struct EditCommand {
+    std::optional<std::string> path;
+    bool operator==(const EditCommand&) const = default;
+};
+
 struct ListCommand {
     bool operator==(const ListCommand&) const = default;
 };
@@ -155,6 +165,7 @@ using Command =
     std::variant<ParamCommand, BoxCommand, CoordinateSystemCommand, SubCommand, SetCommand,
                  AttrCommand, UnattrCommand, RenameCommand, DeleteCommand, MoveCommand,
                  UseCommand, ListCommand, UndoCommand, RedoCommand, SaveCommand, QuitCommand,
-                 HelpCommand, OverrideCommand, UnsetCommand, HideCommand, ShowCommand>;
+                 HelpCommand, OverrideCommand, UnsetCommand, HideCommand, ShowCommand,
+                 EditCommand>;
 
 }  // namespace ultrasimple::cmd
