@@ -278,7 +278,7 @@ TEST(a_failed_edit_leaves_the_active_model_where_it_was) {
 }
 
 TEST(a_model_without_a_file_cannot_reach_a_submodel) {
-    Session session(core::Document(), std::filesystem::path());
+    Session session{core::Document{}, std::filesystem::path{}};
     const Outcome outcome = bad(session, "edit foo");
     CHECK(contains(outcome.message, "no file"));
     CHECK(session.is_viewing_active());
