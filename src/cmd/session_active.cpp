@@ -66,6 +66,7 @@ Session::Session(std::shared_ptr<Workspace> workspace, ModelId model, NamePrefix
       prefixes_(std::move(prefixes)),
       load_warnings_(workspace_->load_warnings(model)) {
     current_ = root_coordinate_system();
+    viewer_ = ViewerLease(workspace_, viewed_model_);
 }
 
 Session Session::attach(std::shared_ptr<Workspace> workspace, ModelId model,
@@ -76,8 +77,8 @@ Session Session::attach(std::shared_ptr<Workspace> workspace, ModelId model,
     return Session(std::move(workspace), model, std::move(prefixes));
 }
 
-Session Session::new_window(const std::string& path) {
-    const ModelId target = resolve_model_path(path);
+Session Session::new_window(const std::string& what) {
+    const ModelId target = resolve_window_target(what);
     return attach(workspace_, target, prefixes_);
 }
 
@@ -103,32 +104,34 @@ void Session::make_active(ModelId target) {
     fix_current();
 }
 
-// While another model is active, a command checks only that model unless this
-// is called as well: the viewed model reads from the active one (through its
-// submodels and overrides), so an edit that the active model accepts can still
-// break the viewed one. It evaluates a copy, as the scene does, so the cached
-// values of the viewed document are left as they were. Nothing to do when the
-// viewed model is the active one, which every command evaluates anyway.
-//
-// Only this session's viewed model is checked. The viewed models of the other
-// sessions on the workspace are not yet.
+// A command checks the model it acts on. Every other model that a window views
+// reads from it (through its submodels and overrides), so an edit that the
+// active model accepts can still break what another window, or this one, shows.
+// Each is evaluated as a copy, as the scene does, so the cached values of its
+// document are left as they were.
 void Session::check_viewed_evaluates() const {
-    if (is_viewing_active()) {
-        return;
-    }
-    try {
-        io::LoadResult copy =
-            io::build_document(io::snapshot(workspace_->document(viewed_model_)));
-        core::ModelEvaluator evaluator(copy.document, viewed_children_.get());
-        const core::EvaluationReport report = evaluator.evaluate();
-        if (!report.ok()) {
-            throw EditError("the model would no longer evaluate in " + label_of(viewed_file_) +
-                            " (the viewed model): " + report.problems.front().message);
+    for (const ModelId viewed : workspace_->viewed_models()) {
+        if (viewed == model_) {
+            continue;
         }
-    } catch (const EditError&) {
-        throw;
-    } catch (const std::exception& error) {
-        throw EditError(label_of(viewed_file_) + " (the viewed model): " + error.what());
+        const bool own = viewed == viewed_model_;
+        const std::string label = label_of(workspace_->file(viewed));
+        const std::string where = own ? " (the viewed model)" : " (viewed in another window)";
+        try {
+            io::LoadResult copy = io::build_document(io::snapshot(workspace_->document(viewed)));
+            const std::shared_ptr<core::ChildSource> children =
+                own ? viewed_children_ : workspace_->child_source(viewed);
+            core::ModelEvaluator evaluator(copy.document, children.get());
+            const core::EvaluationReport report = evaluator.evaluate();
+            if (!report.ok()) {
+                throw EditError("the model would no longer evaluate in " + label + where + ": " +
+                                report.problems.front().message);
+            }
+        } catch (const EditError&) {
+            throw;
+        } catch (const std::exception& error) {
+            throw EditError(label + where + ": " + error.what());
+        }
     }
 }
 
@@ -165,6 +168,51 @@ ModelId Session::resolve_model_path(const std::string& path) {
         container = workspace_->file(at);
     }
     return at;
+}
+
+// Submodel names win over paths: `mid.baz` is the chain mid, baz when mid is a
+// submodel of the viewed model, even if a file of that name exists. The text is
+// taken as a path when it does not begin with a submodel name, or when the chain
+// fails and a model file is there.
+ModelId Session::resolve_window_target(const std::string& what) {
+    std::string chain_error;
+    bool begins_with_submodel = false;
+    if (!what.empty() && !viewed_base_directory_.empty()) {
+        const core::Document& viewed = workspace_->document(viewed_model_);
+        try {
+            const std::string first = what.substr(0, what.find('.'));
+            begins_with_submodel = viewed.submodel(viewed.resolve_or_throw(first)) != nullptr;
+        } catch (const std::exception&) {
+            begins_with_submodel = false;
+        }
+    }
+    if (begins_with_submodel) {
+        try {
+            return resolve_model_path(what);
+        } catch (const EditError& error) {
+            chain_error = error.what();
+        }
+    }
+
+    if (!what.empty()) {
+        std::filesystem::path file{what};
+        if (file.is_relative() && !viewed_base_directory_.empty()) {
+            file = viewed_base_directory_ / file;
+        }
+        std::error_code error;
+        if (std::filesystem::is_regular_file(file, error)) {
+            try {
+                return workspace_->open(file);
+            } catch (const std::exception& problem) {
+                throw EditError(what + ": " + problem.what());
+            }
+        }
+    }
+    if (!chain_error.empty()) {
+        throw EditError(chain_error);
+    }
+    throw EditError("'" + what + "' is neither a submodel of " + label_of(viewed_file_) +
+                    " nor a model file");
 }
 
 Outcome Session::run(const EditCommand& command) {

@@ -1,5 +1,6 @@
 #include "cmd/workspace.hpp"
 
+#include <algorithm>
 #include <exception>
 #include <memory>
 #include <stdexcept>
@@ -222,6 +223,26 @@ void Workspace::record(HistoryEntry before) {
     redo_.clear();
 }
 
+std::vector<ModelId> Workspace::next_undo_models() const {
+    std::vector<ModelId> result;
+    if (!undo_.empty()) {
+        for (const ModelState& state : undo_.back()) {
+            result.push_back(state.model);
+        }
+    }
+    return result;
+}
+
+std::vector<ModelId> Workspace::next_redo_models() const {
+    std::vector<ModelId> result;
+    if (!redo_.empty()) {
+        for (const ModelState& state : redo_.back()) {
+            result.push_back(state.model);
+        }
+    }
+    return result;
+}
+
 void Workspace::step(std::vector<HistoryEntry>& from, std::vector<HistoryEntry>& to) {
     const HistoryEntry& stored = from.back();
 
@@ -261,6 +282,65 @@ void Workspace::redo() {
         throw std::logic_error("nothing to redo");
     }
     step(redo_, undo_);
+}
+
+std::vector<ModelId> Workspace::viewed_models() const {
+    std::vector<ModelId> result;
+    for (const std::optional<ModelId>& slot : viewers_) {
+        if (slot.has_value() && std::find(result.begin(), result.end(), *slot) == result.end()) {
+            result.push_back(*slot);
+        }
+    }
+    return result;
+}
+
+std::size_t Workspace::add_viewer(ModelId model) {
+    entry(model);  // throws if there is no such model
+    for (std::size_t i = 0; i < viewers_.size(); ++i) {
+        if (!viewers_[i].has_value()) {
+            viewers_[i] = model;
+            return i;
+        }
+    }
+    viewers_.push_back(model);
+    return viewers_.size() - 1;
+}
+
+void Workspace::remove_viewer(std::size_t slot) noexcept {
+    if (slot < viewers_.size()) {
+        viewers_[slot].reset();
+    }
+}
+
+ViewerLease::ViewerLease(std::shared_ptr<Workspace> workspace, ModelId model)
+    : workspace_(std::move(workspace)) {
+    if (workspace_ != nullptr) {
+        slot_ = workspace_->add_viewer(model);
+    }
+}
+
+ViewerLease::~ViewerLease() { release(); }
+
+ViewerLease::ViewerLease(ViewerLease&& other) noexcept
+    : workspace_(std::move(other.workspace_)), slot_(other.slot_) {
+    other.workspace_.reset();
+}
+
+ViewerLease& ViewerLease::operator=(ViewerLease&& other) noexcept {
+    if (this != &other) {
+        release();
+        workspace_ = std::move(other.workspace_);
+        slot_ = other.slot_;
+        other.workspace_.reset();
+    }
+    return *this;
+}
+
+void ViewerLease::release() noexcept {
+    if (workspace_ != nullptr) {
+        workspace_->remove_viewer(slot_);
+        workspace_.reset();
+    }
 }
 
 }  // namespace ultrasimple::cmd

@@ -215,6 +215,25 @@ std::vector<DeadOverride> overrides_using(const core::Document& document,
     return result;
 }
 
+// " (baz.usm, mid.usm)" when an undo or redo step put back a model other than
+// `own`, the one the commands act on, so that a window knows what a step taken
+// from another window changed. Empty when the step touched only `own`.
+std::string files_changed_elsewhere(const Workspace& workspace,
+                                    const std::vector<ModelId>& changed, ModelId own) {
+    const bool elsewhere = std::any_of(changed.begin(), changed.end(),
+                                       [own](ModelId id) { return id != own; });
+    if (!elsewhere) {
+        return {};
+    }
+    std::vector<std::string> names;
+    for (const ModelId id : changed) {
+        if (!workspace.file(id).empty()) {
+            names.push_back(workspace.file(id).filename().string());
+        }
+    }
+    return names.empty() ? std::string() : " (" + joined(names, ", ") + ")";
+}
+
 const char* const kHelpText =
     "Commands:\n"
     "  param [name] = expression\n"
@@ -230,6 +249,8 @@ const char* const kHelpText =
     "                                  any depth, for this model only; the value is read here)\n"
     "  unset! sub.target              (remove that override)\n"
     "  hide sub.shape | show sub.shape  (hide or show a shape of a submodel, at any depth)\n"
+    "  edit [sub[.sub...]]            (the commands below act on that submodel's model; with\n"
+    "                                  no name, on this model again; the view does not change)\n"
     "  attr [shape.]key = value       (free text; \"...\" keeps leading or trailing spaces)\n"
     "  unattr [shape.]key             (no shape: an attribute of the model)\n"
     "  rename old new\n"
@@ -288,6 +309,7 @@ Session::Session(core::Document document, std::filesystem::path file, NamePrefix
       prefixes_(std::move(prefixes)),
       load_warnings_(std::move(load_warnings)) {
     current_ = root_coordinate_system();
+    viewer_ = ViewerLease(workspace_, viewed_model_);
 }
 
 // True if any open model differs from what was loaded or saved: a command can
@@ -652,26 +674,28 @@ Outcome Session::run(const UndoCommand&) {
     if (!workspace_->can_undo()) {
         return Outcome::failure("nothing to undo");
     }
+    const std::vector<ModelId> changed = workspace_->next_undo_models();
     try {
         workspace_->undo();
     } catch (const std::exception& error) {
         return Outcome::failure(std::string("cannot undo: ") + error.what());
     }
     fix_current();
-    return Outcome::success("Undone");
+    return Outcome::success("Undone" + files_changed_elsewhere(*workspace_, changed, model_));
 }
 
 Outcome Session::run(const RedoCommand&) {
     if (!workspace_->can_redo()) {
         return Outcome::failure("nothing to redo");
     }
+    const std::vector<ModelId> changed = workspace_->next_redo_models();
     try {
         workspace_->redo();
     } catch (const std::exception& error) {
         return Outcome::failure(std::string("cannot redo: ") + error.what());
     }
     fix_current();
-    return Outcome::success("Redone");
+    return Outcome::success("Redone" + files_changed_elsewhere(*workspace_, changed, model_));
 }
 
 // Writes the current model, and every other open model that has unsaved changes.

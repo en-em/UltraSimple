@@ -62,7 +62,8 @@ struct Outcome {
 //
 // Several sessions can share one workspace, one per window (D57, #83): new_window()
 // makes a session for another model of the workspace. They then see each
-// other's unsaved edits and share one undo history.
+// other's unsaved edits and share one undo history, and a command is refused if
+// it would leave the model of any window unable to evaluate.
 //
 // A session cannot be copied, since a copy would share the model and the
 // history with the original; it can be moved.
@@ -84,11 +85,14 @@ public:
     [[nodiscard]] static Session attach(std::shared_ptr<Workspace> workspace, ModelId model,
                                         NamePrefixes prefixes = {});
 
-    // A session on the same workspace that views the submodel at the end of
-    // `path`, a chain of submodel names resolved from this session's viewed model
-    // (the same path as 'edit'). Throws EditError if the path does not lead to a
-    // usable submodel; nothing changes then.
-    [[nodiscard]] Session new_window(const std::string& path);
+    // A session on the same workspace for the model that `what` names. A name is
+    // looked up first: a chain of submodel names such as mid.baz, resolved from
+    // this session's viewed model, as for 'edit'. Only if `what` does not begin
+    // with the name of a submodel, or that chain leads nowhere and a model file
+    // exists at `what`, is it taken as a path: relative to the folder of the
+    // viewed model's file, or absolute. Throws EditError if neither works; nothing
+    // changes then.
+    [[nodiscard]] Session new_window(const std::string& what);
 
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
@@ -195,9 +199,14 @@ private:
     // workspace. Throws EditError if the path does not lead to a usable submodel.
     ModelId resolve_model_path(const std::string& path);
 
-    // Throws EditError if the viewed model no longer evaluates. A command that
-    // changed the active model calls it (through edit() and `set` inside a
-    // submodel); it does nothing when the viewed model is the active one.
+    // The model that new_window() opens for `what`: a submodel chain first, a
+    // file only if no submodel is meant. Throws EditError.
+    ModelId resolve_window_target(const std::string& what);
+
+    // Throws EditError if a model that some window views, other than the active
+    // one, no longer evaluates. A command that changed the active model calls it
+    // (through edit() and `set` inside a submodel). The active model is checked
+    // by the command itself.
     void check_viewed_evaluates() const;
 
     // Runs `apply` as one undoable change. `apply` returns the message to show
@@ -205,8 +214,8 @@ private:
     Outcome edit(const std::function<std::string()>& apply);
 
     // Throws if the edit just made added an expression that refers to an
-    // unresolved submodel, or broke the viewed model. `before` is the model
-    // before the edit.
+    // unresolved submodel, or broke a model that a window views. `before` is the
+    // model before the edit.
     void reject_new_references_to_unresolved(const io::FileData& before) const;
 
     // Sets the model back to `data`, for a command that was refused.
@@ -239,6 +248,7 @@ private:
     std::vector<std::string> load_warnings_;
     core::Uuid current_;  // where new shapes and coordinate systems go
     std::map<ModelId, core::Uuid> current_by_model_;  // the same, for the other models
+    ViewerLease viewer_;  // tells the workspace which model this window views
 };
 
 }  // namespace ultrasimple::cmd
