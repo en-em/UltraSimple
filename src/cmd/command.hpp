@@ -142,6 +142,17 @@ struct EditCommand {
     bool operator==(const EditCommand&) const = default;
 };
 
+// open name_or_path
+// Asks for another window on a model (D57, #83). `what` is a submodel name or a
+// chain of them, resolved from the viewed model: open leg, open leg.foot. Only
+// if it does not begin with a submodel name is it taken as the path of a model
+// file, as typed (a quoted path is unquoted): open other.usm. The session checks
+// it and reports the request; a window front end opens the window.
+struct OpenCommand {
+    std::string what;
+    bool operator==(const OpenCommand&) const = default;
+};
+
 struct ListCommand {
     bool operator==(const ListCommand&) const = default;
 };
@@ -166,6 +177,6 @@ using Command =
                  AttrCommand, UnattrCommand, RenameCommand, DeleteCommand, MoveCommand,
                  UseCommand, ListCommand, UndoCommand, RedoCommand, SaveCommand, QuitCommand,
                  HelpCommand, OverrideCommand, UnsetCommand, HideCommand, ShowCommand,
-                 EditCommand>;
+                 EditCommand, OpenCommand>;
 
 }  // namespace ultrasimple::cmd

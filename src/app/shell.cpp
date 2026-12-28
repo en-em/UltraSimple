@@ -44,6 +44,14 @@ int run_script(cmd::Session& session, std::istream& script, const std::string& s
             }
             return kExitScript;
         }
+        if (!outcome.open_window.empty()) {
+            err << script_name << ':' << number
+                << ": error: open needs the graphical window; a script cannot open one\n";
+            if (session.dirty()) {
+                err << "note: changes made before the error were not saved\n";
+            }
+            return kExitScript;
+        }
         if (!outcome.message.empty()) {
             out << outcome.message << '\n';
         }
@@ -71,6 +79,12 @@ int run_edit(cmd::Session& session, std::istream& in, std::ostream& out, std::os
         }
 
         EditShell::Result result = shell.submit(line);
+        if (!result.open_window.empty()) {
+            result.lines.clear();
+            result.lines.push_back(
+                {EditShell::Kind::Error,
+                 "open needs the graphical window; the terminal cannot open one"});
+        }
         print(result, out, err);
         if (result.quit) {
             return kExitOk;

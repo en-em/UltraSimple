@@ -31,6 +31,9 @@ public:
         bool quit = false;              // leave the session
         bool changed = false;           // the model may have changed
         bool awaiting_answer = false;   // a Question is open
+        // 'open' was accepted: the text to give to Session::new_window(). Empty
+        // otherwise. Only a front end that can show windows acts on it.
+        std::string open_window;
     };
 
     // `session` must outlive the shell.

@@ -34,6 +34,10 @@ struct Outcome {
     std::string message;              // what to show the user (may be empty)
     bool quit{false};                 // the user asked to leave
     bool confirmation_needed{false};  // not done: repeat with 'force' to proceed
+    // Set by 'open': the text to give to Session::new_window() to get the window
+    // that was asked for. Empty for every other command. The session does not
+    // open windows itself; a front end that can, does.
+    std::string open_window;
 
     [[nodiscard]] static Outcome success(std::string message = {}) {
         Outcome outcome;
@@ -189,6 +193,7 @@ private:
     Outcome run(const QuitCommand& command);
     Outcome run(const HelpCommand& command);
     Outcome run(const EditCommand& command);
+    Outcome run(const OpenCommand& command);
 
     // Makes `target` the active model: the members below that describe "the
     // model" are pointed at it, and the working coordinate system of the model

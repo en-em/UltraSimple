@@ -393,14 +393,14 @@ CoordinateSystemCommand parse_cs(std::string_view rest) {
     return command;
 }
 
-// A word of a 'sub' command: plain, or in double quotes (a backslash before a
-// quote or before another backslash stands for that character).
+// A word of a 'sub' or 'open' command: plain, or in double quotes (a backslash
+// before a quote or before another backslash stands for that character).
 struct SubWord {
     std::string text;
     bool quoted{false};
 };
 
-std::vector<SubWord> split_sub_words(std::string_view text) {
+std::vector<SubWord> split_sub_words(std::string_view text, const std::string& verb) {
     std::vector<SubWord> words;
     std::size_t i = 0;
     while (i < text.size()) {
@@ -428,10 +428,10 @@ std::vector<SubWord> split_sub_words(std::string_view text) {
                 }
             }
             if (!closed) {
-                fail("sub", "missing closing quote");
+                fail(verb, "missing closing quote");
             }
             if (i < text.size() && !is_space(text[i])) {
-                fail("sub", "unexpected text after the closing quote");
+                fail(verb, "unexpected text after the closing quote");
             }
         } else {
             while (i < text.size() && !is_space(text[i])) {
@@ -446,7 +446,7 @@ std::vector<SubWord> split_sub_words(std::string_view text) {
 
 SubCommand parse_sub(std::string_view rest) {
     const std::string usage = "usage: sub name [path] [in=coordinate_system]";
-    const std::vector<SubWord> words = split_sub_words(rest);
+    const std::vector<SubWord> words = split_sub_words(rest, "sub");
     if (words.empty()) {
         fail("sub", usage);
     }
@@ -471,6 +471,24 @@ SubCommand parse_sub(std::string_view rest) {
         }
     }
     return command;
+}
+
+// open name_or_path: one word, quoted if a path has spaces. Whether it is a
+// submodel name or a file is decided against the model when the command runs.
+OpenCommand parse_open(std::string_view rest) {
+    const std::string usage = "usage: open submodel[.submodel...] | open path";
+    const std::vector<SubWord> words = split_sub_words(rest, "open");
+    if (words.empty()) {
+        fail("open", usage);
+    }
+    if (words.size() > 1) {
+        fail("open", "unexpected '" + words[1].text + "' (" + usage +
+                         "; put a path with spaces in double quotes)");
+    }
+    if (words[0].text.empty()) {
+        fail("open", "the name or path is empty (" + usage + ")");
+    }
+    return OpenCommand{words[0].text};
 }
 
 AttrCommand parse_attr(std::string_view rest) {
@@ -573,6 +591,7 @@ Command parse_command(const std::string& verb, std::string_view rest) {
     if (verb == "move") return parse_move(rest);
     if (verb == "use") return parse_use(rest);
     if (verb == "edit") return parse_edit(rest);
+    if (verb == "open") return parse_open(rest);
     if (verb == "list" || verb == "undo" || verb == "redo" || verb == "save" ||
         verb == "quit" || verb == "help") {
         require_no_arguments(rest, verb);

@@ -295,7 +295,7 @@ std::vector<ModelId> Workspace::viewed_models() const {
 }
 
 std::size_t Workspace::add_viewer(ModelId model) {
-    entry(model);  // throws if there is no such model
+    static_cast<void>(entry(model));  // throws if there is no such model
     for (std::size_t i = 0; i < viewers_.size(); ++i) {
         if (!viewers_[i].has_value()) {
             viewers_[i] = model;

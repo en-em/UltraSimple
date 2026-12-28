@@ -24,7 +24,8 @@ bool changes_the_model(const cmd::Command& command) {
     return !(std::holds_alternative<cmd::ListCommand>(command) ||
              std::holds_alternative<cmd::HelpCommand>(command) ||
              std::holds_alternative<cmd::SaveCommand>(command) ||
-             std::holds_alternative<cmd::QuitCommand>(command));
+             std::holds_alternative<cmd::QuitCommand>(command) ||
+             std::holds_alternative<cmd::OpenCommand>(command));
 }
 
 void finish(const cmd::Outcome& outcome, const cmd::Command& command,
@@ -36,6 +37,7 @@ void finish(const cmd::Outcome& outcome, const cmd::Command& command,
     }
     result.quit = outcome.quit;
     result.changed = outcome.ok && changes_the_model(command);
+    result.open_window = outcome.open_window;
 }
 
 }  // namespace
