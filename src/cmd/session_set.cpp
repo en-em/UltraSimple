@@ -242,6 +242,8 @@ Outcome Session::run(const SetCommand& command) {
                                 report.problems.front().message);
             }
         }
+        // The viewed model too, when it is not the one just checked (D57).
+        check_viewed_evaluates();
 
         const StaleCount stale_after = count_stale(*workspace_);
 

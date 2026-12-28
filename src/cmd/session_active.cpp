@@ -7,6 +7,8 @@
 #include "cmd/session.hpp"
 #include "cmd/submodel_check.hpp"
 #include "cmd/submodel_path.hpp"
+#include "core/evaluator.hpp"
+#include "io/snapshot.hpp"
 
 // The viewed and the active model (D57). The viewed model is the root of the
 // scene; the active model is the one that commands act on. Every command that
@@ -56,6 +58,32 @@ void Session::make_active(ModelId target) {
     const auto found = current_by_model_.find(target);
     current_ = found != current_by_model_.end() ? found->second : core::Uuid();
     fix_current();
+}
+
+// While another model is active, a command checks only that model unless this
+// is called as well: the viewed model reads from the active one (through its
+// submodels and overrides), so an edit that the active model accepts can still
+// break the viewed one. It evaluates a copy, as the scene does, so the cached
+// values of the viewed document are left as they were. Nothing to do when the
+// viewed model is the active one, which every command evaluates anyway.
+void Session::check_viewed_evaluates() const {
+    if (is_viewing_active()) {
+        return;
+    }
+    try {
+        io::LoadResult copy =
+            io::build_document(io::snapshot(workspace_->document(viewed_model_)));
+        core::ModelEvaluator evaluator(copy.document, viewed_children_.get());
+        const core::EvaluationReport report = evaluator.evaluate();
+        if (!report.ok()) {
+            throw EditError("the model would no longer evaluate in " + label_of(viewed_file_) +
+                            " (the viewed model): " + report.problems.front().message);
+        }
+    } catch (const EditError&) {
+        throw;
+    } catch (const std::exception& error) {
+        throw EditError(label_of(viewed_file_) + " (the viewed model): " + error.what());
+    }
 }
 
 // Follows `path` (submodel names separated by dots) from the viewed model and

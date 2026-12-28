@@ -169,12 +169,18 @@ private:
     // workspace. Throws EditError if the path does not lead to a usable submodel.
     ModelId resolve_model_path(const std::string& path);
 
+    // Throws EditError if the viewed model no longer evaluates. A command that
+    // changed the active model calls it (through edit() and `set` inside a
+    // submodel); it does nothing when the viewed model is the active one.
+    void check_viewed_evaluates() const;
+
     // Runs `apply` as one undoable change. `apply` returns the message to show
     // and throws std::exception to refuse.
     Outcome edit(const std::function<std::string()>& apply);
 
     // Throws if the edit just made added an expression that refers to an
-    // unresolved submodel. `before` is the model before the edit.
+    // unresolved submodel, or broke the viewed model. `before` is the model
+    // before the edit.
     void reject_new_references_to_unresolved(const io::FileData& before) const;
 
     // Sets the model back to `data`, for a command that was refused.
