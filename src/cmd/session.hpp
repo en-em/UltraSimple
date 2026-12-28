@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -54,6 +55,11 @@ struct Outcome {
 // not evaluate, the model is exactly as it was before. Successful changes can be
 // undone and redone; nothing is written to disk until 'save'.
 //
+// A session has a viewed model, the root of what the window draws, and an active
+// model, the one that commands act on (D57). They are the same until 'edit
+// <path>' makes a submodel active; 'edit' alone makes the viewed model active
+// again.
+//
 // A session cannot be copied, since a copy would share the model and the
 // history with the original; it can be moved.
 class Session {
@@ -90,27 +96,37 @@ public:
     [[nodiscard]] bool can_undo() const noexcept { return workspace_->can_undo(); }
     [[nodiscard]] bool can_redo() const noexcept { return workspace_->can_redo(); }
 
-    [[nodiscard]] const core::Document& document() const noexcept { return *document_; }
+    // The viewed model: the root of the scene.
+    [[nodiscard]] const core::Document& document() const noexcept {
+        return workspace_->document(viewed_model_);
+    }
+    // The model that commands act on; the viewed model unless 'edit' changed it.
+    [[nodiscard]] const core::Document& active_document() const noexcept { return *document_; }
+    [[nodiscard]] bool is_viewing_active() const noexcept;
+
     [[nodiscard]] const std::vector<std::string>& load_warnings() const noexcept {
         return load_warnings_;
     }
-    [[nodiscard]] const std::filesystem::path& file() const noexcept { return file_; }
+    // The file of the viewed model, as it was given when the session was created.
+    [[nodiscard]] const std::filesystem::path& file() const noexcept { return viewed_file_; }
+    // The file of the active model.
+    [[nodiscard]] const std::filesystem::path& active_file() const noexcept { return file_; }
 
     // The folder that relative submodel paths start from: the folder of the
-    // model's file, made absolute once when the session is created. Empty when
-    // the session has no file.
+    // active model's file, made absolute once when the model was made active.
+    // Empty when that model has no file.
     [[nodiscard]] const std::filesystem::path& base_directory() const noexcept {
         return base_directory_;
     }
 
-    // Loads the files of the model's submodels, for evaluating expressions that
-    // read from them. Null when the session has no file.
+    // Loads the files of the active model's submodels, for evaluating
+    // expressions that read from them. Null when the model has no file.
     [[nodiscard]] core::ChildSource* child_source() const noexcept { return children_.get(); }
 
-    // The submodels whose files cannot be used right now, with the reason. The
-    // files are read each time, so the answer follows changes on disk, and a
-    // model that is open follows its unsaved edits. Empty when the session has
-    // no file.
+    // The submodels of the active model whose files cannot be used right now,
+    // with the reason. The files are read each time, so the answer follows
+    // changes on disk, and a model that is open follows its unsaved edits. Empty
+    // when the model has no file.
     [[nodiscard]] std::vector<UnresolvedSubmodel> unresolved_submodels() const;
 
 private:
@@ -135,6 +151,16 @@ private:
     Outcome run(const SaveCommand& command);
     Outcome run(const QuitCommand& command);
     Outcome run(const HelpCommand& command);
+    Outcome run(const EditCommand& command);
+
+    // Makes `target` the active model: the members below that describe "the
+    // model" are pointed at it, and the working coordinate system of the model
+    // that was active is kept for when it becomes active again.
+    void make_active(ModelId target);
+
+    // The model that `path` leads to from the viewed model, opened in the
+    // workspace. Throws EditError if the path does not lead to a usable submodel.
+    ModelId resolve_model_path(const std::string& path);
 
     // Runs `apply` as one undoable change. `apply` returns the message to show
     // and throws std::exception to refuse.
@@ -156,16 +182,23 @@ private:
     [[nodiscard]] std::string new_name(const std::optional<std::string>& given,
                                        NameKind kind) const;
 
-    // The order matters: each member is set from the ones above it.
+    // The order matters: each member is set from the ones above it. model_,
+    // document_, file_, base_directory_, children_ and current_ describe the
+    // ACTIVE model; the viewed_ members keep the model the session was created
+    // with.
     std::shared_ptr<Workspace> workspace_;
     ModelId model_;
     std::shared_ptr<core::Document> document_;  // the model, owned by the workspace
     std::filesystem::path file_;
     std::filesystem::path base_directory_;
     std::shared_ptr<core::ChildSource> children_;
+    ModelId viewed_model_ = model_;
+    std::filesystem::path viewed_file_ = file_;
+    std::filesystem::path viewed_base_directory_ = base_directory_;
     NamePrefixes prefixes_;
     std::vector<std::string> load_warnings_;
     core::Uuid current_;  // where new shapes and coordinate systems go
+    std::map<ModelId, core::Uuid> current_by_model_;  // the same, for the other models
 };
 
 }  // namespace ultrasimple::cmd

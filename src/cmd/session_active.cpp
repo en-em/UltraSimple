@@ -1,0 +1,111 @@
+#include <exception>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "cmd/edit_support.hpp"
+#include "cmd/session.hpp"
+#include "cmd/submodel_check.hpp"
+#include "cmd/submodel_path.hpp"
+
+// The viewed and the active model (D57). The viewed model is the root of the
+// scene; the active model is the one that commands act on. Every command that
+// works on "the model" uses document_, file_, base_directory_, children_ and
+// current_, so making another model active means pointing those at it.
+namespace ultrasimple::cmd {
+namespace {
+
+std::vector<std::string> split_dots(const std::string& text) {
+    std::vector<std::string> parts;
+    std::size_t start = 0;
+    for (;;) {
+        const std::size_t dot = text.find('.', start);
+        if (dot == std::string::npos) {
+            parts.push_back(text.substr(start));
+            return parts;
+        }
+        parts.push_back(text.substr(start, dot - start));
+        start = dot + 1;
+    }
+}
+
+// The name to show for a model: its file name, or "the model" if it has none.
+std::string label_of(const std::filesystem::path& file) {
+    return file.empty() ? std::string("the model") : file.filename().string();
+}
+
+}  // namespace
+
+bool Session::is_viewing_active() const noexcept { return model_ == viewed_model_; }
+
+void Session::make_active(ModelId target) {
+    if (target == model_) {
+        return;
+    }
+    current_by_model_[model_] = current_;
+    model_ = target;
+    document_ = workspace_->shared_document(target);
+    if (target == viewed_model_) {
+        file_ = viewed_file_;
+        base_directory_ = viewed_base_directory_;
+    } else {
+        file_ = workspace_->file(target);
+        base_directory_ = file_.parent_path();
+    }
+    children_ = workspace_->child_source(target);
+    const auto found = current_by_model_.find(target);
+    current_ = found != current_by_model_.end() ? found->second : core::Uuid();
+    fix_current();
+}
+
+// Follows `path` (submodel names separated by dots) from the viewed model and
+// opens each model on the way in the workspace. Throws EditError, changing
+// nothing that the user can see, if a name on the way is not a submodel or its
+// file cannot be used.
+ModelId Session::resolve_model_path(const std::string& path) {
+    if (viewed_base_directory_.empty()) {
+        throw EditError("this model has no file, so a submodel cannot be reached");
+    }
+    ModelId at = viewed_model_;
+    std::filesystem::path container = viewed_base_directory_ / viewed_file_.filename();
+    for (const std::string& name : split_dots(path)) {
+        const core::Document& document = workspace_->document(at);
+        core::Uuid id;
+        try {
+            id = document.resolve_or_throw(name);
+        } catch (const std::exception& error) {
+            throw EditError(std::string(error.what()) + " (in " + label_of(container) + ")");
+        }
+        const core::Submodel* instance = document.submodel(id);
+        if (instance == nullptr) {
+            throw EditError("'" + name + "' is a " + kind_label(document, id) + " of " +
+                            label_of(container) + ", not a submodel");
+        }
+        const std::string problem =
+            submodel_problem(container, instance->path(), workspace_.get());
+        if (!problem.empty()) {
+            throw EditError("submodel '" + name + "' is unresolved (" + problem +
+                            "), so it cannot be edited");
+        }
+        at = workspace_->open(resolve_submodel_path(container.parent_path(), instance->path()));
+        container = workspace_->file(at);
+    }
+    return at;
+}
+
+Outcome Session::run(const EditCommand& command) {
+    try {
+        const ModelId target =
+            command.path.has_value() ? resolve_model_path(*command.path) : viewed_model_;
+        make_active(target);
+    } catch (const std::exception& error) {
+        return Outcome::failure(error.what());
+    }
+    const std::string active = label_of(file_);
+    if (is_viewing_active()) {
+        return Outcome::success("Now editing " + active);
+    }
+    return Outcome::success("Now editing " + active + " (viewing " + label_of(viewed_file_) + ")");
+}
+
+}  // namespace ultrasimple::cmd

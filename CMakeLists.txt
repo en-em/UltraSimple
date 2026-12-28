@@ -78,6 +78,7 @@ add_library(ultrasimple_session
     src/cmd/edit_support.cpp
     src/cmd/file_child_source.cpp
     src/cmd/session.cpp
+    src/cmd/session_active.cpp
     src/cmd/session_attributes.cpp
     src/cmd/session_overrides.cpp
     src/cmd/session_set.cpp
