@@ -38,7 +38,11 @@ struct SaveResult {
 // window or the scene) watches its revision to learn that it changed.
 //
 // It also holds the undo and redo history. One entry covers every model that a
-// single command changed, so undo puts all of them back together.
+// single command changed, so undo puts all of them back together. Several
+// sessions, one per window, can share one workspace (D57): they then share the
+// models, the unsaved state and this history, and the workspace knows which
+// models the windows view, so that a command can check that all of them still
+// evaluate.
 //
 // Not copyable and not movable: child sources keep a pointer to it, so it must
 // outlive them.
@@ -88,6 +92,11 @@ public:
     // opened.
     [[nodiscard]] std::uint64_t revision(ModelId id) const;
 
+    // Grows with every change to any model of the workspace. A window that
+    // shows a model and the models below it redraws when this differs from the
+    // value it saw last, without asking each model.
+    [[nodiscard]] std::uint64_t change_count() const noexcept { return changes_; }
+
     // True if the model differs from what was last loaded or saved.
     [[nodiscard]] bool dirty(ModelId id) const;
     [[nodiscard]] std::vector<ModelId> dirty_models() const;
@@ -124,11 +133,22 @@ public:
     [[nodiscard]] bool can_undo() const noexcept { return !undo_.empty(); }
     [[nodiscard]] bool can_redo() const noexcept { return !redo_.empty(); }
 
+    // The models that the newest undo (or redo) step would put back; empty if
+    // there is no such step.
+    [[nodiscard]] std::vector<ModelId> next_undo_models() const;
+    [[nodiscard]] std::vector<ModelId> next_redo_models() const;
+
     // Puts back the models of the newest undo (or redo) step, together, and
     // raises their revisions. Throws std::logic_error if there is no such step,
     // and std::exception if a stored state is invalid; then nothing has changed.
     void undo();
     void redo();
+
+    // The models that windows view, each listed once. Use a ViewerLease to add a
+    // window and to take it away again; the two calls below are what it uses.
+    [[nodiscard]] std::vector<ModelId> viewed_models() const;
+    [[nodiscard]] std::size_t add_viewer(ModelId model);
+    void remove_viewer(std::size_t slot) noexcept;
 
 private:
     struct Entry {
@@ -149,6 +169,28 @@ private:
     std::vector<Entry> entries_;
     std::vector<HistoryEntry> undo_;
     std::vector<HistoryEntry> redo_;
+    std::uint64_t changes_{0};
+    std::vector<std::optional<ModelId>> viewers_;  // one slot per window, empty when closed
+};
+
+// Says that a window views `model` for as long as the lease lives. It keeps the
+// workspace alive, so it can be released in any order. Movable, not copyable.
+class ViewerLease {
+public:
+    ViewerLease() = default;
+    ViewerLease(std::shared_ptr<Workspace> workspace, ModelId model);
+    ~ViewerLease();
+
+    ViewerLease(const ViewerLease&) = delete;
+    ViewerLease& operator=(const ViewerLease&) = delete;
+    ViewerLease(ViewerLease&& other) noexcept;
+    ViewerLease& operator=(ViewerLease&& other) noexcept;
+
+private:
+    void release() noexcept;
+
+    std::shared_ptr<Workspace> workspace_;
+    std::size_t slot_{0};
 };
 
 }  // namespace ultrasimple::cmd

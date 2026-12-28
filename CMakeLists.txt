@@ -149,6 +149,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/geom_view_tests.cpp
         tests/identity_save_tests.cpp
         tests/json_tests.cpp
+        tests/multi_window_tests.cpp
         tests/name_generator_tests.cpp
         tests/nested_evaluator_tests.cpp
         tests/nested_scene_tests.cpp
