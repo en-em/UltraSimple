@@ -120,6 +120,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
     enable_testing()
     add_executable(ultrasimple_tests
         tests/test_main.cpp
+        tests/active_model_scene_tests.cpp
         tests/active_model_tests.cpp
         tests/appearance_tests.cpp
         tests/attribute_tests.cpp

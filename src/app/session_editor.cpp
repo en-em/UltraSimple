@@ -41,12 +41,17 @@ ui::SceneUpdate SessionEditor::build_scene() {
     ui::SceneUpdate update;
     update.warnings = session_.load_warnings();
     try {
+        // The scene is that of the VIEWED model, so its submodels are loaded by
+        // the viewed model's child source. The session's child_source() belongs
+        // to the active model, which 'edit' can change: a source tied to a child
+        // would take an instance of that same child for an include loop.
+        //
         // The evaluator stores its results in the document it evaluates, and the
         // session's own document must stay as the commands left it, so the scene
         // is built from a copy made through the saved form. The copy reads from
         // the same submodel files as the session.
         io::LoadResult copy = io::build_document(io::snapshot(session_.document()));
-        core::ModelEvaluator evaluator(copy.document, session_.child_source());
+        core::ModelEvaluator evaluator(copy.document, session_.viewed_child_source());
         const core::EvaluationReport report = evaluator.evaluate();
         if (!report.ok()) {
             for (const core::EvaluationProblem& problem : report.problems) {
@@ -60,7 +65,7 @@ ui::SceneUpdate SessionEditor::build_scene() {
             file = std::filesystem::absolute(session_.file());
         }
         geom::SceneResult built =
-            geom::build_scene(copy.document, evaluator, file, session_.child_source());
+            geom::build_scene(copy.document, evaluator, file, session_.viewed_child_source());
         update.scene = std::move(built.scene);
         update.warnings.insert(update.warnings.end(), built.warnings.begin(),
                                built.warnings.end());

@@ -123,6 +123,13 @@ public:
     // expressions that read from them. Null when the model has no file.
     [[nodiscard]] core::ChildSource* child_source() const noexcept { return children_.get(); }
 
+    // The same for the viewed model. This is the one to build the scene with:
+    // a source is tied to the model it serves, so the active model's source
+    // would treat an instance of the active model itself as an include loop.
+    [[nodiscard]] core::ChildSource* viewed_child_source() const noexcept {
+        return viewed_children_.get();
+    }
+
     // The submodels of the active model whose files cannot be used right now,
     // with the reason. The files are read each time, so the answer follows
     // changes on disk, and a model that is open follows its unsaved edits. Empty
@@ -195,6 +202,7 @@ private:
     ModelId viewed_model_ = model_;
     std::filesystem::path viewed_file_ = file_;
     std::filesystem::path viewed_base_directory_ = base_directory_;
+    std::shared_ptr<core::ChildSource> viewed_children_ = children_;
     NamePrefixes prefixes_;
     std::vector<std::string> load_warnings_;
     core::Uuid current_;  // where new shapes and coordinate systems go
