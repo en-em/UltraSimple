@@ -56,7 +56,12 @@ std::vector<UnresolvedSubmodel> Session::unresolved_submodels() const {
     return find_unresolved(*document_, base_directory_ / file_.filename(), workspace_.get());
 }
 
+// Called by edit() after the change was made and before it is recorded, so a
+// throw here undoes the change. Besides the new references to unresolved
+// submodels, this is where a command is refused if it would break the viewed
+// model while another model is active (D57).
 void Session::reject_new_references_to_unresolved(const io::FileData& before) const {
+    check_viewed_evaluates();
     if (document_->submodel_count() == 0) {
         return;
     }
