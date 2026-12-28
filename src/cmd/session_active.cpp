@@ -1,6 +1,9 @@
 #include <exception>
 #include <filesystem>
+#include <memory>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 #include "cmd/edit_support.hpp"
@@ -36,7 +39,47 @@ std::string label_of(const std::filesystem::path& file) {
     return file.empty() ? std::string("the model") : file.filename().string();
 }
 
+// The folder of `file`, as an absolute path; empty if there is no file.
+std::filesystem::path folder_of(const std::filesystem::path& file) {
+    if (file.empty()) {
+        return {};
+    }
+    std::error_code error;
+    const std::filesystem::path made_absolute = std::filesystem::absolute(file, error);
+    if (error) {
+        return file.parent_path();
+    }
+    error.clear();
+    const std::filesystem::path full = std::filesystem::weakly_canonical(made_absolute, error);
+    return (error ? made_absolute : full).parent_path();
+}
+
 }  // namespace
+
+Session::Session(std::shared_ptr<Workspace> workspace, ModelId model, NamePrefixes prefixes)
+    : workspace_(std::move(workspace)),
+      model_(model),
+      document_(workspace_->shared_document(model)),
+      file_(workspace_->file(model)),
+      base_directory_(folder_of(file_)),
+      children_(workspace_->child_source(model)),
+      prefixes_(std::move(prefixes)),
+      load_warnings_(workspace_->load_warnings(model)) {
+    current_ = root_coordinate_system();
+}
+
+Session Session::attach(std::shared_ptr<Workspace> workspace, ModelId model,
+                        NamePrefixes prefixes) {
+    if (workspace == nullptr) {
+        throw std::invalid_argument("a session needs a workspace");
+    }
+    return Session(std::move(workspace), model, std::move(prefixes));
+}
+
+Session Session::new_window(const std::string& path) {
+    const ModelId target = resolve_model_path(path);
+    return attach(workspace_, target, prefixes_);
+}
 
 bool Session::is_viewing_active() const noexcept { return model_ == viewed_model_; }
 
@@ -66,6 +109,9 @@ void Session::make_active(ModelId target) {
 // break the viewed one. It evaluates a copy, as the scene does, so the cached
 // values of the viewed document are left as they were. Nothing to do when the
 // viewed model is the active one, which every command evaluates anyway.
+//
+// Only this session's viewed model is checked. The viewed models of the other
+// sessions on the workspace are not yet.
 void Session::check_viewed_evaluates() const {
     if (is_viewing_active()) {
         return;

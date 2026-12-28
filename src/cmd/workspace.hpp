@@ -38,7 +38,9 @@ struct SaveResult {
 // window or the scene) watches its revision to learn that it changed.
 //
 // It also holds the undo and redo history. One entry covers every model that a
-// single command changed, so undo puts all of them back together.
+// single command changed, so undo puts all of them back together. Several
+// sessions, one per window, can share one workspace (D57): they then share the
+// models, the unsaved state and this history.
 //
 // Not copyable and not movable: child sources keep a pointer to it, so it must
 // outlive them.
@@ -87,6 +89,11 @@ public:
     // changed the model. Zero for a model that has not changed since it was
     // opened.
     [[nodiscard]] std::uint64_t revision(ModelId id) const;
+
+    // Grows with every change to any model of the workspace. A window that
+    // shows a model and the models below it redraws when this differs from the
+    // value it saw last, without asking each model.
+    [[nodiscard]] std::uint64_t change_count() const noexcept { return changes_; }
 
     // True if the model differs from what was last loaded or saved.
     [[nodiscard]] bool dirty(ModelId id) const;
@@ -149,6 +156,7 @@ private:
     std::vector<Entry> entries_;
     std::vector<HistoryEntry> undo_;
     std::vector<HistoryEntry> redo_;
+    std::uint64_t changes_{0};
 };
 
 }  // namespace ultrasimple::cmd

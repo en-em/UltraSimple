@@ -60,6 +60,10 @@ struct Outcome {
 // <path>' makes a submodel active; 'edit' alone makes the viewed model active
 // again.
 //
+// Several sessions can share one workspace, one per window (D57, #83): new_window()
+// makes a session for another model of the workspace. They then see each
+// other's unsaved edits and share one undo history.
+//
 // A session cannot be copied, since a copy would share the model and the
 // history with the original; it can be moved.
 class Session {
@@ -73,6 +77,18 @@ public:
     // Wraps a document. `file` is where 'save' writes; it may be empty.
     Session(core::Document document, std::filesystem::path file, NamePrefixes prefixes = {},
             std::vector<std::string> load_warnings = {});
+
+    // A session that views `model`, a model that is already open in `workspace`,
+    // and shares the workspace with the other sessions on it. Throws
+    // std::out_of_range if there is no such model.
+    [[nodiscard]] static Session attach(std::shared_ptr<Workspace> workspace, ModelId model,
+                                        NamePrefixes prefixes = {});
+
+    // A session on the same workspace that views the submodel at the end of
+    // `path`, a chain of submodel names resolved from this session's viewed model
+    // (the same path as 'edit'). Throws EditError if the path does not lead to a
+    // usable submodel; nothing changes then.
+    [[nodiscard]] Session new_window(const std::string& path);
 
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
@@ -95,6 +111,13 @@ public:
 
     [[nodiscard]] bool can_undo() const noexcept { return workspace_->can_undo(); }
     [[nodiscard]] bool can_redo() const noexcept { return workspace_->can_redo(); }
+
+    // The workspace this session works on, shared with the other windows.
+    [[nodiscard]] const std::shared_ptr<Workspace>& workspace() const noexcept {
+        return workspace_;
+    }
+    // The model this session views, as an id in its workspace.
+    [[nodiscard]] ModelId viewed_model() const noexcept { return viewed_model_; }
 
     // The viewed model: the root of the scene.
     [[nodiscard]] const core::Document& document() const noexcept {
@@ -137,6 +160,9 @@ public:
     [[nodiscard]] std::vector<UnresolvedSubmodel> unresolved_submodels() const;
 
 private:
+    // The session of attach(): views `model` of `workspace`.
+    Session(std::shared_ptr<Workspace> workspace, ModelId model, NamePrefixes prefixes);
+
     Outcome run(const ParamCommand& command);
     Outcome run(const BoxCommand& command);
     Outcome run(const CoordinateSystemCommand& command);

@@ -161,13 +161,17 @@ std::vector<ModelId> Workspace::dirty_models() const {
     return result;
 }
 
-void Workspace::touch(ModelId id) { ++entry(id).revision; }
+void Workspace::touch(ModelId id) {
+    ++entry(id).revision;
+    ++changes_;
+}
 
 void Workspace::replace(ModelId id, const io::FileData& data) {
     Entry& item = entry(id);
     io::LoadResult loaded = io::build_document(data);
     *item.document = std::move(loaded.document);
     ++item.revision;
+    ++changes_;
 }
 
 SaveResult Workspace::save(ModelId id) {
@@ -240,6 +244,7 @@ void Workspace::step(std::vector<HistoryEntry>& from, std::vector<HistoryEntry>&
         *item.document = std::move(*rebuilt[i]);
         ++item.revision;
     }
+    ++changes_;
     to.push_back(std::move(now));
     from.pop_back();
 }
