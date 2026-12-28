@@ -535,6 +535,21 @@ UseCommand parse_use(std::string_view rest) {
     return UseCommand{words[0]};
 }
 
+// edit [path]: the path is a chain of submodel names, checked against the model
+// when the command runs.
+EditCommand parse_edit(std::string_view rest) {
+    const std::vector<std::string> words = words_only(rest, "edit");
+    if (words.size() > 1) {
+        fail("edit", "usage: edit [submodel[.submodel...]]");
+    }
+    EditCommand command;
+    if (!words.empty()) {
+        check_path("edit", words[0]);
+        command.path = words[0];
+    }
+    return command;
+}
+
 void require_no_arguments(std::string_view rest, const std::string& verb) {
     if (!trim(rest).empty()) {
         fail(verb, "takes no arguments");
@@ -557,6 +572,7 @@ Command parse_command(const std::string& verb, std::string_view rest) {
     if (verb == "delete") return parse_delete(rest);
     if (verb == "move") return parse_move(rest);
     if (verb == "use") return parse_use(rest);
+    if (verb == "edit") return parse_edit(rest);
     if (verb == "list" || verb == "undo" || verb == "redo" || verb == "save" ||
         verb == "quit" || verb == "help") {
         require_no_arguments(rest, verb);
