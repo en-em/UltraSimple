@@ -117,6 +117,9 @@ TEST(set_through_a_submodel_of_the_active_model_checks_the_viewed_model_too) {
     CHECK(contains(ok(session, "list").message, "h = 3"));
 }
 
+// The history also holds the commands that built main.usm, so the test looks at
+// what one undo does, not at whether the history is empty: it must take back
+// the last accepted change (h = 5) and not a refused one.
 TEST(a_refused_command_is_not_an_undo_step) {
     TempDir dir{"ultrasimple_guard_undo"};
     make_baz(dir.path);
@@ -126,9 +129,11 @@ TEST(a_refused_command_is_not_an_undo_step) {
     ok(session, "edit mid.baz");
     ok(session, "set h = 5");
     bad(session, "set h = 0");
+    CHECK(contains(ok(session, "list").message, "h = 5"));
+
     ok(session, "undo");
     CHECK(!session.dirty());
-    CHECK(!session.can_undo());
+    CHECK(contains(ok(session, "list").message, "h = 3"));
 }
 
 TEST(a_command_on_the_viewed_model_is_checked_as_before) {
