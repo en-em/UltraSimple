@@ -80,6 +80,7 @@ add_library(ultrasimple_session
     src/cmd/session.cpp
     src/cmd/session_active.cpp
     src/cmd/session_attributes.cpp
+    src/cmd/session_open.cpp
     src/cmd/session_overrides.cpp
     src/cmd/session_set.cpp
     src/cmd/session_submodels.cpp
@@ -154,6 +155,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/nested_evaluator_tests.cpp
         tests/nested_scene_tests.cpp
         tests/nested_session_tests.cpp
+        tests/open_command_tests.cpp
         tests/override_command_parser_tests.cpp
         tests/override_command_script_tests.cpp
         tests/override_command_tests.cpp
