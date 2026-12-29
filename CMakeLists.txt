@@ -187,7 +187,9 @@ if(ULTRASIMPLE_BUILD_TESTS)
     )
     # The editor that connects the window to a session exists only with the UI.
     if(ULTRASIMPLE_BUILD_UI)
-        target_sources(ultrasimple_tests PRIVATE tests/session_editor_tests.cpp)
+        target_sources(ultrasimple_tests PRIVATE
+            tests/session_editor_tests.cpp
+            tests/session_editor_bar_tests.cpp)
     endif()
     target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_app ultrasimple_geom ultrasimple_console)
     target_include_directories(ultrasimple_tests PRIVATE tests)
