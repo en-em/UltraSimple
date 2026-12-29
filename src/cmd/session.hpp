@@ -194,6 +194,8 @@ private:
     Outcome run(const HelpCommand& command);
     Outcome run(const EditCommand& command);
     Outcome run(const OpenCommand& command);
+    Outcome run(const PinCommand& command);
+    Outcome run(const UnpinCommand& command);
 
     // Makes `target` the active model: the members below that describe "the
     // model" are pointed at it, and the working coordinate system of the model

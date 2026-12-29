@@ -153,6 +153,26 @@ struct OpenCommand {
     bool operator==(const OpenCommand&) const = default;
 };
 
+// pin name [min=number] [max=number] [step=number] [slider|field|both]
+// Pins a parameter of the active model to the editing bar (#84, D58). Pinning a
+// parameter that is pinned already replaces its options: what is not given goes
+// back to its default (both widgets, and the range and step that the bar chooses).
+struct PinCommand {
+    std::string name;
+    std::optional<std::string> widget;  // "slider", "field" or "both"
+    std::optional<double> min;
+    std::optional<double> max;
+    std::optional<double> step;
+    bool operator==(const PinCommand&) const = default;
+};
+
+// unpin name
+// Removes the pin of a parameter of the active model.
+struct UnpinCommand {
+    std::string name;
+    bool operator==(const UnpinCommand&) const = default;
+};
+
 struct ListCommand {
     bool operator==(const ListCommand&) const = default;
 };
@@ -177,6 +197,6 @@ using Command =
                  AttrCommand, UnattrCommand, RenameCommand, DeleteCommand, MoveCommand,
                  UseCommand, ListCommand, UndoCommand, RedoCommand, SaveCommand, QuitCommand,
                  HelpCommand, OverrideCommand, UnsetCommand, HideCommand, ShowCommand,
-                 EditCommand, OpenCommand>;
+                 EditCommand, OpenCommand, PinCommand, UnpinCommand>;
 
 }  // namespace ultrasimple::cmd

@@ -80,6 +80,7 @@ add_library(ultrasimple_session
     src/cmd/session.cpp
     src/cmd/session_active.cpp
     src/cmd/session_attributes.cpp
+    src/cmd/session_controls.cpp
     src/cmd/session_open.cpp
     src/cmd/session_overrides.cpp
     src/cmd/session_set.cpp
@@ -163,6 +164,8 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/override_evaluator_tests.cpp
         tests/override_storage_tests.cpp
         tests/persistence_flow_tests.cpp
+        tests/pin_command_parser_tests.cpp
+        tests/pin_command_tests.cpp
         tests/reference_helper_tests.cpp
         tests/reference_integration_tests.cpp
         tests/reference_tests.cpp

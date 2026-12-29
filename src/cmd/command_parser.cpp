@@ -1,6 +1,7 @@
 #include "cmd/command_parser.hpp"
 
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <vector>
 
@@ -314,6 +315,18 @@ double opacity_option(const Token& value, const std::string& verb) {
     fail(verb, "opacity must be a number from 0 to 1, for example opacity=0.5");
 }
 
+// A plain number, such as min=-2.5.
+double number_option(const Token& value, const std::string& verb, const std::string& key) {
+    if (value.kind == TokenKind::Word) {
+        char* end = nullptr;
+        const double number = std::strtod(value.text.c_str(), &end);
+        if (end != value.text.c_str() && *end == '\0' && std::isfinite(number)) {
+            return number;
+        }
+    }
+    fail(verb, key + " must be a number, for example " + key + "=1.5");
+}
+
 bool starts_with_name(const std::vector<Token>& tokens) {
     return !tokens.empty() && tokens[0].kind == TokenKind::Word &&
            !(tokens.size() > 1 && tokens[1].kind == TokenKind::Equals);
@@ -491,6 +504,67 @@ OpenCommand parse_open(std::string_view rest) {
     return OpenCommand{words[0].text};
 }
 
+// pin name [min=number] [max=number] [step=number] [slider|field|both]
+PinCommand parse_pin(std::string_view rest) {
+    const std::string usage = "usage: pin name [min=number] [max=number] [step=number] "
+                              "[slider|field|both]";
+    const std::vector<Token> tokens = tokenize(rest, "pin");
+    if (!starts_with_name(tokens)) {
+        fail("pin", usage);
+    }
+    check_name("pin", tokens[0].text);
+
+    PinCommand command;
+    command.name = tokens[0].text;
+    std::size_t i = 1;
+    while (i < tokens.size()) {
+        const bool is_option = i + 1 < tokens.size() && tokens[i + 1].kind == TokenKind::Equals;
+        if (tokens[i].kind == TokenKind::Word && !is_option) {
+            const std::string word = tokens[i].text;
+            if (word != "slider" && word != "field" && word != "both") {
+                fail("pin", "unknown option '" + word +
+                                "' (expected min=, max=, step=, slider, field or both)");
+            }
+            if (command.widget.has_value()) {
+                fail("pin", "the widget is given twice");
+            }
+            command.widget = word;
+            ++i;
+            continue;
+        }
+        const std::string key = tokens[i].text;
+        const Token value = read_option(tokens, i, "pin");
+        if (key == "min") {
+            if (command.min) fail("pin", "min given twice");
+            command.min = number_option(value, "pin", key);
+        } else if (key == "max") {
+            if (command.max) fail("pin", "max given twice");
+            command.max = number_option(value, "pin", key);
+        } else if (key == "step") {
+            if (command.step) fail("pin", "step given twice");
+            command.step = number_option(value, "pin", key);
+        } else {
+            fail("pin", "unknown option '" + key + "' (expected min, max or step)");
+        }
+    }
+    if (command.min.has_value() && command.max.has_value() && *command.min > *command.max) {
+        fail("pin", "min is above max");
+    }
+    if (command.step.has_value() && !(*command.step > 0.0)) {
+        fail("pin", "step must be above 0");
+    }
+    return command;
+}
+
+UnpinCommand parse_unpin(std::string_view rest) {
+    const std::vector<std::string> words = words_only(rest, "unpin");
+    if (words.size() != 1) {
+        fail("unpin", "usage: unpin name");
+    }
+    check_name("unpin", words[0]);
+    return UnpinCommand{words[0]};
+}
+
 AttrCommand parse_attr(std::string_view rest) {
     try {
         return parse_attr_arguments(rest);
@@ -592,6 +666,8 @@ Command parse_command(const std::string& verb, std::string_view rest) {
     if (verb == "use") return parse_use(rest);
     if (verb == "edit") return parse_edit(rest);
     if (verb == "open") return parse_open(rest);
+    if (verb == "pin") return parse_pin(rest);
+    if (verb == "unpin") return parse_unpin(rest);
     if (verb == "list" || verb == "undo" || verb == "redo" || verb == "save" ||
         verb == "quit" || verb == "help") {
         require_no_arguments(rest, verb);
