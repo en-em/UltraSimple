@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/control.hpp"
 #include "core/entity.hpp"
 #include "core/shape.hpp"
 
@@ -107,6 +108,18 @@ struct SubmodelData {
     bool operator==(const SubmodelData&) const = default;
 };
 
+// A parameter pinned to the editing bar (#84). `id` is the parameter's id;
+// `name` is a label; `widget` is "slider", "field" or "both".
+struct ControlData {
+    std::string id;
+    std::string name;
+    std::string widget{"both"};
+    std::optional<double> min;
+    std::optional<double> max;
+    std::optional<double> step;
+    bool operator==(const ControlData&) const = default;
+};
+
 struct TombstoneData {
     std::string id;
     std::string name;
@@ -120,6 +133,8 @@ struct FileData {
     std::vector<ParameterData> parameters;
     std::vector<ShapeData> shapes;
     std::vector<SubmodelData> submodels;
+    // Pinned parameters; always written, a missing array counts as empty.
+    std::vector<ControlData> controls;
     std::vector<TombstoneData> tombstones;
     // Attributes of the model itself, with the same rules as the shapes' ones.
     std::map<std::string, std::string> attributes;
@@ -133,5 +148,28 @@ struct FileData {
 [[nodiscard]] std::optional<core::PrimitiveType> primitive_from_name(std::string_view name);
 [[nodiscard]] std::string kind_name(core::EntityKind kind);
 [[nodiscard]] std::optional<core::EntityKind> kind_from_name(std::string_view name);
+
+// "slider", "field" and "both".
+[[nodiscard]] inline std::string widget_name(core::ControlWidget widget) {
+    switch (widget) {
+        case core::ControlWidget::Slider: return "slider";
+        case core::ControlWidget::Field: return "field";
+        case core::ControlWidget::Both: break;
+    }
+    return "both";
+}
+
+[[nodiscard]] inline std::optional<core::ControlWidget> widget_from_name(std::string_view name) {
+    if (name == "slider") {
+        return core::ControlWidget::Slider;
+    }
+    if (name == "field") {
+        return core::ControlWidget::Field;
+    }
+    if (name == "both") {
+        return core::ControlWidget::Both;
+    }
+    return std::nullopt;
+}
 
 }  // namespace ultrasimple::io

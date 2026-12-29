@@ -147,6 +147,38 @@ const NamedEntity* Document::entity(const Uuid& id) const {
     return it == entities_.end() ? nullptr : it->second.entity.get();
 }
 
+const Control* Document::find_control(const Uuid& parameter) const {
+    const auto it = std::find_if(controls_.begin(), controls_.end(), [&parameter](const Control& item) {
+        return item.parameter == parameter;
+    });
+    return it == controls_.end() ? nullptr : &*it;
+}
+
+void Document::set_control(Control control) {
+    if (control.min.has_value() && control.max.has_value() && *control.min > *control.max) {
+        throw DocumentError(DocumentErrorKind::InvalidArgument, "min is above max");
+    }
+    if (control.step.has_value() && !(*control.step > 0.0)) {
+        throw DocumentError(DocumentErrorKind::InvalidArgument, "step must be above 0");
+    }
+    for (Control& item : controls_) {
+        if (item.parameter == control.parameter) {
+            item = std::move(control);
+            return;
+        }
+    }
+    controls_.push_back(std::move(control));
+}
+
+bool Document::remove_control(const Uuid& parameter) {
+    const auto it = std::remove_if(controls_.begin(), controls_.end(), [&parameter](const Control& item) {
+        return item.parameter == parameter;
+    });
+    const bool found = it != controls_.end();
+    controls_.erase(it, controls_.end());
+    return found;
+}
+
 void Document::remove_entity(const Uuid& id) {
     const auto it = entities_.find(id);
     if (it == entities_.end()) {
@@ -164,6 +196,7 @@ void Document::remove_entity(const Uuid& id) {
     erase_id(shapes_);
     erase_id(coordinate_systems_);
     erase_id(submodels_);
+    remove_control(id);
 
     entities_.erase(it);
 }

@@ -123,6 +123,20 @@ FileData snapshot(const core::Document& document) {
         data.submodels.push_back(std::move(entry));
     }
 
+    // The label of a pinned parameter is its current name, so a rename shows in
+    // the file; an entry whose parameter is gone keeps the label it had.
+    for (const core::Control& control : document.controls()) {
+        ControlData entry;
+        entry.id = control.parameter.str();
+        const core::Parameter* parameter = document.parameter(control.parameter);
+        entry.name = parameter != nullptr ? parameter->name() : control.name;
+        entry.widget = widget_name(control.widget);
+        entry.min = control.min;
+        entry.max = control.max;
+        entry.step = control.step;
+        data.controls.push_back(std::move(entry));
+    }
+
     for (const core::Tombstone& stone : document.tombstones()) {
         data.tombstones.push_back({stone.id.str(), stone.name, kind_name(stone.kind)});
     }
@@ -293,6 +307,42 @@ LoadResult build_document(const FileData& data) {
                      "hide of '" + hide.name + "' skipped: the shape is hidden twice");
             }
         }
+    }
+
+    // Pinned parameters. A malformed entry is a structural error; an entry whose
+    // parameter is missing (deleted by hand) is kept and reported, and the bar
+    // does not show it.
+    for (std::size_t i = 0; i < data.controls.size(); ++i) {
+        const ControlData& entry = data.controls[i];
+        const core::Uuid id = parse_id(index_path("controls", i, "id"), entry.id);
+        const std::optional<core::ControlWidget> widget = widget_from_name(entry.widget);
+        if (!widget.has_value()) {
+            throw FormatError(index_path("controls", i, "widget"),
+                              "unknown widget '" + entry.widget +
+                                  "' (expected slider, field or both)");
+        }
+        if (entry.min.has_value() && entry.max.has_value() && *entry.min > *entry.max) {
+            throw FormatError(index_path("controls", i, "min"), "min is above max");
+        }
+        if (entry.step.has_value() && !(*entry.step > 0.0)) {
+            throw FormatError(index_path("controls", i, "step"), "step must be above 0");
+        }
+        if (document.find_control(id) != nullptr) {
+            warn(label("controls", i, entry.name), "skipped: the parameter is pinned twice");
+            continue;
+        }
+        if (document.parameter(id) == nullptr) {
+            warn(label("controls", i, entry.name),
+                 "the parameter no longer exists; the entry is kept but not shown");
+        }
+        core::Control control;
+        control.parameter = id;
+        control.name = entry.name;
+        control.widget = *widget;
+        control.min = entry.min;
+        control.max = entry.max;
+        control.step = entry.step;
+        document.set_control(std::move(control));
     }
 
     for (std::size_t i = 0; i < data.tombstones.size(); ++i) {
