@@ -128,7 +128,25 @@ public:
 
     // Adds one undo step. `before` holds the state, before the command, of each
     // model the command changed. The redo steps are dropped.
+    //
+    // While a gesture is active (set_active_gesture) and the newest undo step
+    // was recorded under the same gesture, no new step is added: the states of
+    // models that the newest step does not hold yet are added to it, and the
+    // states it holds stay as they are, so that one undo goes back to before the
+    // first command of the gesture (#84, a slider drag). Any step recorded
+    // without that gesture, and any undo or redo, ends the merging.
     void record(HistoryEntry before);
+
+    // A new gesture id, never given before by this workspace and never 0. Windows
+    // that share the workspace get different ids.
+    [[nodiscard]] std::uint64_t begin_gesture() noexcept { return ++gestures_; }
+
+    // Makes record() merge the steps made under `gesture`; nullopt (the default)
+    // makes every step separate. Use Session::execute(command, gesture) rather
+    // than calling this directly.
+    void set_active_gesture(std::optional<std::uint64_t> gesture) noexcept {
+        active_gesture_ = gesture;
+    }
 
     [[nodiscard]] bool can_undo() const noexcept { return !undo_.empty(); }
     [[nodiscard]] bool can_redo() const noexcept { return !redo_.empty(); }
@@ -171,6 +189,9 @@ private:
     std::vector<HistoryEntry> redo_;
     std::uint64_t changes_{0};
     std::vector<std::optional<ModelId>> viewers_;  // one slot per window, empty when closed
+    std::uint64_t gestures_{0};                    // the last gesture id given out
+    std::optional<std::uint64_t> active_gesture_;  // the gesture a command runs under
+    std::optional<std::uint64_t> last_gesture_;    // the gesture of the newest undo step
 };
 
 // Says that a window views `model` for as long as the lease lives. It keeps the

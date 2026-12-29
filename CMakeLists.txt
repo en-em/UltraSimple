@@ -81,6 +81,7 @@ add_library(ultrasimple_session
     src/cmd/session_active.cpp
     src/cmd/session_attributes.cpp
     src/cmd/session_controls.cpp
+    src/cmd/session_gesture.cpp
     src/cmd/session_open.cpp
     src/cmd/session_overrides.cpp
     src/cmd/session_set.cpp
@@ -150,6 +151,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/geom_submodel_scene_tests.cpp
         tests/geom_transform_tests.cpp
         tests/geom_view_tests.cpp
+        tests/gesture_tests.cpp
         tests/identity_save_tests.cpp
         tests/json_tests.cpp
         tests/multi_window_tests.cpp
