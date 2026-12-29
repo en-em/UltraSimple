@@ -433,17 +433,19 @@ void apply_vsync(std::vector<std::unique_ptr<Window>>& windows) {
     }
 }
 
-// Closing the last window with unsaved changes asks first, once, like 'quit' in
-// edit. Closing one of several does not: the changes stay in memory in the
-// windows that remain.
+// Closing a window while there are unsaved changes asks first, once per window,
+// like 'quit' in edit. The changes belong to all the windows, so the question is
+// asked also when other windows remain; the text says that they would still hold
+// the changes.
 bool may_close(Window& window, std::size_t open_windows) {
-    if (open_windows > 1) {
-        return true;
-    }
     if (window.info.editor->has_unsaved_changes() && !window.close_warned) {
-        window.console.add_text(LineKind::Note,
-                                "You have unsaved changes. Type 'save' to keep them, or close "
-                                "the window again to leave without saving.");
+        const std::string text =
+            open_windows > 1
+                ? "You have unsaved changes. The other windows still hold them. Type 'save' to "
+                  "keep them, or close this window again."
+                : "You have unsaved changes. Type 'save' to keep them, or close the window "
+                  "again to leave without saving.";
+        window.console.add_text(LineKind::Note, text);
         window.close_warned = true;
         return false;
     }

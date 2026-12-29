@@ -125,7 +125,6 @@ TEST(the_content_version_follows_edits_made_in_another_window) {
     CHECK(editor.has_unsaved_changes());
 
     const std::uint64_t edited = editor.content_version();
-    ok_discard:
     (void)editor.submit("list");
     CHECK(editor.content_version() == edited);
     (void)editor.submit("undo");
