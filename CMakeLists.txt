@@ -57,10 +57,11 @@ add_library(ultrasimple_geom
 )
 target_link_libraries(ultrasimple_geom PUBLIC ultrasimple_core ultrasimple_io)
 
-# What the window decides without OpenGL (command field, output, history), so it
-# can be tested.
+# What the window decides without OpenGL (command field, output, history, the
+# editing bar), so it can be tested.
 add_library(ultrasimple_console
     src/ui/console.cpp
+    src/ui/control_bar.cpp
 )
 target_include_directories(ultrasimple_console PUBLIC src)
 
@@ -134,6 +135,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/command_parser_tests.cpp
         tests/config_tests.cpp
         tests/console_tests.cpp
+        tests/control_bar_tests.cpp
         tests/controls_storage_tests.cpp
         tests/document_tests.cpp
         tests/edit_command_parser_tests.cpp
