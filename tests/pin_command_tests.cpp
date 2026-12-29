@@ -7,6 +7,7 @@
 #include "cmd/session.hpp"
 #include "core/control.hpp"
 #include "core/document.hpp"
+#include "core/uuid.hpp"
 #include "io/snapshot.hpp"
 #include "test_framework.hpp"
 
@@ -27,6 +28,14 @@ Outcome ok(Session& session, const std::string& line) {
 
 bool contains(const std::string& text, const std::string& part) {
     return text.find(part) != std::string::npos;
+}
+
+std::size_t count_of(const std::string& text, const std::string& part) {
+    std::size_t count = 0;
+    for (std::size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + 1)) {
+        ++count;
+    }
+    return count;
 }
 
 Session memory_session() { return Session{core::Document{}, std::filesystem::path{}}; }
@@ -200,10 +209,69 @@ TEST(deleting_a_pinned_parameter_removes_its_pin) {
     ok(session, "param h = 3");
     ok(session, "pin w");
     ok(session, "pin h");
-    ok(session, "delete w");
+    const Outcome outcome = ok(session, "delete w");
+    CHECK(contains(outcome.message, "removed the pin of w"));
     CHECK(session.document().controls().size() == 1);
     ok(session, "undo");
     CHECK(session.document().controls().size() == 2);
+}
+
+TEST(deleting_a_parameter_that_is_not_pinned_says_nothing_about_pins) {
+    Session session = memory_session();
+    ok(session, "param w = 2");
+    const Outcome outcome = ok(session, "delete w");
+    CHECK(!contains(outcome.message, "pin"));
+}
+
+TEST(the_question_before_a_delete_lists_the_pins_of_the_dependents) {
+    Session session = memory_session();
+    ok(session, "param w = 2");
+    ok(session, "param h = w * 3");
+    ok(session, "pin w");
+    ok(session, "pin h");
+
+    const Outcome question = session.execute_line("delete w");
+    CHECK(!question.ok);
+    CHECK(question.confirmation_needed);
+    CHECK(contains(question.message, "the pin of h"));
+    CHECK(!contains(question.message, "the pin of w"));
+    CHECK(session.document().controls().size() == 2);
+
+    const Outcome done = ok(session, "delete w force");
+    CHECK(contains(done.message, "removed the pin of w, h"));
+    CHECK(session.document().controls().empty());
+}
+
+TEST(list_marks_pinned_parameters_with_their_options) {
+    Session session = memory_session();
+    ok(session, "param w = 2");
+    ok(session, "param h = 3");
+    ok(session, "pin w min=0 max=10 slider");
+
+    const Outcome outcome = ok(session, "list");
+    CHECK(contains(outcome.message, "[pinned: slider, min=0, max=10]"));
+    CHECK(count_of(outcome.message, "[pinned") == 1);
+}
+
+TEST(list_reports_a_pin_whose_parameter_is_missing) {
+    core::Document document;
+    core::Control control;
+    control.parameter = core::Uuid::generate();
+    control.name = "gone";
+    control.widget = ControlWidget::Field;
+    document.set_control(control);
+    Session session{std::move(document), std::filesystem::path{}};
+
+    const Outcome outcome = ok(session, "list");
+    CHECK(contains(outcome.message, "pin of missing parameter 'gone'"));
+    CHECK(contains(outcome.message, "field"));
+}
+
+TEST(help_lists_pin_and_unpin) {
+    Session session = memory_session();
+    const Outcome outcome = ok(session, "help");
+    CHECK(contains(outcome.message, "pin name"));
+    CHECK(contains(outcome.message, "unpin name"));
 }
 
 TEST(pin_acts_on_the_active_model_not_the_viewed_one) {

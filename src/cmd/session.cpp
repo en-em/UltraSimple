@@ -234,6 +234,21 @@ std::string files_changed_elsewhere(const Workspace& workspace,
     return names.empty() ? std::string() : " (" + joined(names, ", ") + ")";
 }
 
+// "slider, min=0, max=10, step=0.5": how a pinned parameter is shown (#84).
+std::string control_options(const core::Control& control) {
+    std::vector<std::string> parts{io::widget_name(control.widget)};
+    if (control.min.has_value()) {
+        parts.push_back("min=" + format_number(*control.min));
+    }
+    if (control.max.has_value()) {
+        parts.push_back("max=" + format_number(*control.max));
+    }
+    if (control.step.has_value()) {
+        parts.push_back("step=" + format_number(*control.step));
+    }
+    return joined(parts, ", ");
+}
+
 const char* const kHelpText =
     "Commands:\n"
     "  param [name] = expression\n"
@@ -257,6 +272,10 @@ const char* const kHelpText =
     "  delete name [force]\n"
     "  move shape to cs\n"
     "  use cs                         (where new shapes and systems go)\n"
+    "  pin name [min=n] [max=n] [step=n] [slider|field|both]\n"
+    "                                 (show a parameter in the editing bar; pinning it again\n"
+    "                                  replaces its options)\n"
+    "  unpin name                     (take a parameter off the editing bar)\n"
     "  list | undo | redo | save | quit | help\n"
     "Fields: box: width height depth size position color opacity; cs: shift rotate.\n"
     "Expressions can read from a submodel: leg.height, or leg.foot.width.";
@@ -495,10 +514,26 @@ Outcome Session::run(const DeleteCommand& command) {
         dead_texts.push_back(item.text);
     }
 
+    // Pins go with their parameters (#84). Only the pins of the dependents are
+    // listed in the question: the pin of the parameter named is plain to see.
+    std::vector<std::string> pins;
+    std::vector<std::string> dependent_pins;
+    for (std::size_t i = 0; i < doomed.size(); ++i) {
+        if (document_->find_control(doomed[i]) != nullptr) {
+            pins.push_back(names[i]);
+            if (i > 0) {
+                dependent_pins.push_back(names[i]);
+            }
+        }
+    }
+
     if ((doomed.size() > 1 || !dead.empty()) && !command.force) {
         std::vector<std::string> also(names.begin() + 1, names.end());
         for (const std::string& text : dead_texts) {
             also.push_back("the override " + text);
+        }
+        for (const std::string& pinned : dependent_pins) {
+            also.push_back("the pin of " + pinned);
         }
         Outcome outcome = Outcome::failure("Deleting '" + command.name +
                                            "' would also delete: " + joined(also, ", ") +
@@ -523,6 +558,9 @@ Outcome Session::run(const DeleteCommand& command) {
         std::string message = "Deleted " + joined(names, ", ");
         if (!dead_texts.empty()) {
             message += "; removed the override " + joined(dead_texts, ", ");
+        }
+        if (!pins.empty()) {
+            message += "; removed the pin of " + joined(pins, ", ");
         }
         return message;
     });
@@ -584,7 +622,16 @@ Outcome Session::run(const ListCommand&) {
                 out << "  ->  " << format_number(*value);
             }
         }
+        if (const core::Control* control = document.find_control(id)) {
+            out << "  [pinned: " << control_options(*control) << "]";
+        }
         out << '\n';
+    }
+    for (const core::Control& control : document.controls()) {
+        if (document.parameter(control.parameter) == nullptr) {
+            out << "  [pin of missing parameter '" << control.name
+                << "': " << control_options(control) << "]\n";
+        }
     }
 
     out << "Shapes:\n";

@@ -75,8 +75,17 @@ TEST(pin_accepts_negative_and_spaced_numbers) {
 TEST(pin_without_a_name_is_a_usage_error) {
     CHECK(error_mentions(parse_line("pin"), "usage"));
     CHECK(error_mentions(parse_line("pin min=1"), "usage"));
-    CHECK(error_mentions(parse_line("pin slider min=1"), "slider") ||
-          !parse_line("pin slider min=1").ok() == false);
+}
+
+TEST(a_widget_word_is_a_legal_parameter_name) {
+    const ParseOutcome outcome = parse_line("pin slider min=1");
+    const PinCommand* pin = as_pin(outcome);
+    CHECK(pin != nullptr);
+    if (pin != nullptr) {
+        CHECK(pin->name == "slider");
+        CHECK(pin->min.value() == 1.0);
+        CHECK(!pin->widget.has_value());
+    }
 }
 
 TEST(pin_rejects_a_bad_name) {
