@@ -12,8 +12,11 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "geom/bounds.hpp"
 #include "geom/camera.hpp"
@@ -37,12 +40,12 @@ void remember_glfw_error(int /*code*/, const char* description) {
     g_glfw_error = description != nullptr ? description : "unknown error";
 }
 
-ViewerResult failure(const std::string& what) {
+std::string with_glfw_error(const std::string& what) {
     std::string message = what;
     if (!g_glfw_error.empty()) {
         message += ": " + g_glfw_error;
     }
-    return ViewerResult{false, message};
+    return message;
 }
 
 // Mouse and keys that move the camera, ignored while a widget wants them:
@@ -108,7 +111,7 @@ void draw_info(const ViewerInfo& info, const SceneUpdate& update, bool unsaved) 
         }
         ImGui::TextUnformatted("Drag: rotate   Shift-drag: pan   Wheel or Ctrl-drag: zoom");
         ImGui::TextUnformatted("Ctrl-F: fit   Home: default view   Type: enter a command");
-        ImGui::TextUnformatted("Esc: close the field, then the output, then the window");
+        ImGui::TextUnformatted("Esc: close the field, then the output, then this window");
     }
     ImGui::End();
 }
@@ -239,6 +242,329 @@ void append_to(std::array<char, kInputSize>& buffer, char character) {
     }
 }
 
+// One window: its GLFW window and OpenGL context, its own Dear ImGui context,
+// renderer, camera, command field and output. Windows never share GL objects.
+// Kept behind a pointer: the GLFW callbacks hold its address.
+struct Window {
+    GLFWwindow* handle = nullptr;
+    ImGuiContext* imgui = nullptr;
+    ViewerInfo info;
+    std::unique_ptr<EditorBackend> owned;  // null for the window the caller gave
+    std::unique_ptr<Renderer> renderer;
+
+    SceneUpdate update;
+    std::optional<geom::Bounds> bounds;
+    std::optional<geom::Camera> camera;
+    std::uint64_t version = 0;  // content_version() the scene was built for
+
+    Console console;
+    std::array<char, kInputSize> buffer{};
+    bool focus_field = false;
+    bool cursor_to_end = false;
+    bool close_warned = false;
+    bool escape_was_down = false;
+    bool closing = false;
+    bool vsync = false;
+};
+
+// A request from one window for another.
+struct PendingOpen {
+    Window* from = nullptr;
+    std::string what;
+};
+
+// GLFW callbacks. Dear ImGui's own callback chaining would hand an event to the
+// context that happens to be current, so each callback makes the context of its
+// window current first and then calls the backend's handler.
+Window* window_of(GLFWwindow* handle) {
+    return static_cast<Window*>(glfwGetWindowUserPointer(handle));
+}
+
+void on_focus(GLFWwindow* handle, int focused) {
+    if (Window* window = window_of(handle)) {
+        ImGui::SetCurrentContext(window->imgui);
+        ImGui_ImplGlfw_WindowFocusCallback(handle, focused);
+    }
+}
+
+void on_cursor_enter(GLFWwindow* handle, int entered) {
+    if (Window* window = window_of(handle)) {
+        ImGui::SetCurrentContext(window->imgui);
+        ImGui_ImplGlfw_CursorEnterCallback(handle, entered);
+    }
+}
+
+void on_cursor_pos(GLFWwindow* handle, double x, double y) {
+    if (Window* window = window_of(handle)) {
+        ImGui::SetCurrentContext(window->imgui);
+        ImGui_ImplGlfw_CursorPosCallback(handle, x, y);
+    }
+}
+
+void on_mouse_button(GLFWwindow* handle, int button, int action, int mods) {
+    if (Window* window = window_of(handle)) {
+        ImGui::SetCurrentContext(window->imgui);
+        ImGui_ImplGlfw_MouseButtonCallback(handle, button, action, mods);
+    }
+}
+
+void on_scroll(GLFWwindow* handle, double dx, double dy) {
+    if (Window* window = window_of(handle)) {
+        ImGui::SetCurrentContext(window->imgui);
+        ImGui_ImplGlfw_ScrollCallback(handle, dx, dy);
+    }
+}
+
+void on_key(GLFWwindow* handle, int key, int scancode, int action, int mods) {
+    if (Window* window = window_of(handle)) {
+        ImGui::SetCurrentContext(window->imgui);
+        ImGui_ImplGlfw_KeyCallback(handle, key, scancode, action, mods);
+    }
+}
+
+void on_char(GLFWwindow* handle, unsigned int character) {
+    if (Window* window = window_of(handle)) {
+        ImGui::SetCurrentContext(window->imgui);
+        ImGui_ImplGlfw_CharCallback(handle, character);
+    }
+}
+
+// Builds the scene again and gives it to the renderer.
+void rebuild(Window& window) {
+    const std::uint64_t version = window.info.editor->content_version();
+    window.update = window.info.editor->build_scene();
+    window.renderer->set_scene(window.update.scene);
+    window.bounds = geom::scene_bounds(window.update.scene);
+    window.version = version;
+}
+
+// Releases everything of a window, in the order the libraries need: the
+// renderer while its OpenGL context exists, then the backends and the Dear ImGui
+// context, then the GLFW window.
+void destroy_window(Window& window) {
+    if (window.handle == nullptr) {
+        return;
+    }
+    glfwMakeContextCurrent(window.handle);
+    if (window.imgui != nullptr) {
+        ImGui::SetCurrentContext(window.imgui);
+    }
+    window.renderer.reset();
+    if (window.imgui != nullptr) {
+        ImGui_ImplOpenGL3_Shutdown();
+        ImGui_ImplGlfw_Shutdown();
+        ImGui::DestroyContext(window.imgui);
+        window.imgui = nullptr;
+    }
+    glfwDestroyWindow(window.handle);
+    window.handle = nullptr;
+}
+
+// Opens a window on `info.editor`, which the window owns when `owned` is set.
+// The first window also loads the OpenGL functions. Returns null with `error`
+// set, one line, if anything fails; nothing is left behind then.
+std::unique_ptr<Window> create_window(const ViewerInfo& info, std::unique_ptr<EditorBackend> owned,
+                                      bool first, std::string& error) {
+    GLFWwindow* handle = glfwCreateWindow(1280, 800, info.title.c_str(), nullptr, nullptr);
+    if (handle == nullptr) {
+        error = with_glfw_error("cannot open a window with an OpenGL 3.3 context");
+        return nullptr;
+    }
+    glfwMakeContextCurrent(handle);
+    glfwSwapInterval(0);  // the loop sets vsync for one window only
+
+    if (first && gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) == 0) {
+        glfwDestroyWindow(handle);
+        error = with_glfw_error("cannot load the OpenGL functions");
+        return nullptr;
+    }
+
+    auto window = std::make_unique<Window>();
+    window->handle = handle;
+    window->info = info;
+    window->owned = std::move(owned);
+    if (window->owned != nullptr) {
+        window->info.editor = window->owned.get();
+    }
+
+    IMGUI_CHECKVERSION();
+    window->imgui = ImGui::CreateContext();
+    ImGui::SetCurrentContext(window->imgui);
+    ImGui::StyleColorsDark();
+    ImGui_ImplGlfw_InitForOpenGL(handle, false);
+    ImGui_ImplOpenGL3_Init("#version 330");
+
+    glfwSetWindowUserPointer(handle, window.get());
+    glfwSetWindowFocusCallback(handle, on_focus);
+    glfwSetCursorEnterCallback(handle, on_cursor_enter);
+    glfwSetCursorPosCallback(handle, on_cursor_pos);
+    glfwSetMouseButtonCallback(handle, on_mouse_button);
+    glfwSetScrollCallback(handle, on_scroll);
+    glfwSetKeyCallback(handle, on_key);
+    glfwSetCharCallback(handle, on_char);
+
+    window->renderer = std::make_unique<Renderer>();
+    if (!window->renderer->ok()) {
+        error = "cannot set up drawing: " + window->renderer->error();
+        destroy_window(*window);
+        return nullptr;
+    }
+
+    rebuild(*window);
+    int width = 0;
+    int height = 0;
+    glfwGetFramebufferSize(handle, &width, &height);
+    window->camera = geom::Camera::fitted(*window->bounds, aspect_of(width, height));
+    return window;
+}
+
+// Only the first window waits for the display's vertical refresh, so that the
+// frame rate does not divide by the number of windows. When it closes, the next
+// one takes over.
+void apply_vsync(std::vector<std::unique_ptr<Window>>& windows) {
+    for (std::size_t i = 0; i < windows.size(); ++i) {
+        Window& window = *windows[i];
+        const bool wanted = i == 0;
+        if (window.vsync != wanted) {
+            glfwMakeContextCurrent(window.handle);
+            glfwSwapInterval(wanted ? 1 : 0);
+            window.vsync = wanted;
+        }
+    }
+}
+
+// Closing a window while there are unsaved changes asks first, once per window,
+// like 'quit' in edit. The changes belong to all the windows, so the question is
+// asked also when other windows remain; the text says that they would still hold
+// the changes.
+bool may_close(Window& window, std::size_t open_windows) {
+    if (window.info.editor->has_unsaved_changes() && !window.close_warned) {
+        const std::string text =
+            open_windows > 1
+                ? "You have unsaved changes. The other windows still hold them. Type 'save' to "
+                  "keep them, or close this window again."
+                : "You have unsaved changes. Type 'save' to keep them, or close the window "
+                  "again to leave without saving.";
+        window.console.add_text(LineKind::Note, text);
+        window.close_warned = true;
+        return false;
+    }
+    return true;
+}
+
+// One frame of one window: input, drawing, and the commands typed in it.
+void run_frame(Window& window, std::size_t open_windows, bool& quit_all,
+               std::vector<PendingOpen>& pending) {
+    glfwMakeContextCurrent(window.handle);
+    ImGui::SetCurrentContext(window.imgui);
+    EditorBackend& editor = *window.info.editor;
+    Console& console = window.console;
+
+    if (glfwWindowShouldClose(window.handle) == GLFW_TRUE) {
+        glfwSetWindowShouldClose(window.handle, GLFW_FALSE);
+        if (may_close(window, open_windows)) {
+            window.closing = true;
+            return;
+        }
+    }
+
+    // Another window may have changed what this one shows.
+    if (editor.content_version() != window.version) {
+        rebuild(window);
+    }
+
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui_ImplGlfw_NewFrame();
+    ImGui::NewFrame();
+    ImGuiIO& io = ImGui::GetIO();
+
+    // A letter or digit typed while no text field has the keyboard opens the
+    // command field, or, if it is open but lost the keyboard (after a click
+    // elsewhere), gives it back. The character and the ones typed with it are
+    // added at the end of what is in the field. `field_open` is passed as false
+    // on purpose: an open field that has lost the keyboard takes typing back.
+    if (!console.field_open() || !io.WantTextInput) {
+        const bool modifier = io.KeyCtrl || io.KeyAlt || io.KeySuper;
+        bool taken = false;
+        for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
+            const unsigned int character = static_cast<unsigned int>(io.InputQueueCharacters[i]);
+            if (!taken) {
+                if (opens_field(character, false, io.WantTextInput, modifier)) {
+                    taken = true;
+                    if (!console.field_open()) {
+                        console.open_field();
+                        window.buffer.fill('\0');
+                    }
+                    append_to(window.buffer, static_cast<char>(character));
+                }
+            } else if (character >= 32 && character < 127) {
+                append_to(window.buffer, static_cast<char>(character));
+            }
+        }
+        if (taken) {
+            window.focus_field = true;
+            window.cursor_to_end = true;
+            io.InputQueueCharacters.resize(0);
+        }
+    }
+
+    const bool escape_down = glfwGetKey(window.handle, GLFW_KEY_ESCAPE) == GLFW_PRESS;
+    if (escape_down && !window.escape_was_down) {
+        switch (console.press_escape()) {
+            case Console::EscapeAction::ClosedField:
+                window.buffer.fill('\0');
+                break;
+            case Console::EscapeAction::ClosedOverlay:
+                break;
+            case Console::EscapeAction::CloseWindow:
+                if (may_close(window, open_windows)) {
+                    window.closing = true;
+                }
+                break;
+        }
+    }
+    window.escape_was_down = escape_down;
+
+    int width = 0;
+    int height = 0;
+    glfwGetFramebufferSize(window.handle, &width, &height);
+    const double aspect = aspect_of(width, height);
+    control_camera(*window.camera, *window.bounds, aspect);
+
+    draw_info(window.info, window.update, editor.has_unsaved_changes());
+    draw_output(console);
+    const std::optional<std::string> entered =
+        draw_field(console, window.buffer, window.focus_field, window.cursor_to_end);
+
+    if (entered.has_value() && !is_blank(*entered)) {
+        console.add_text(LineKind::Command, "> " + *entered);
+        console.remember(*entered);
+        window.close_warned = false;
+
+        const CommandReply reply = editor.submit(*entered);
+        console.add_lines(reply.lines);
+        if (reply.model_changed) {
+            rebuild(window);
+        }
+        if (!reply.open_window.empty()) {
+            pending.push_back({&window, reply.open_window});
+        }
+        if (reply.quit) {
+            quit_all = true;
+            window.closing = true;
+        }
+    }
+    ImGui::Render();
+
+    glViewport(0, 0, width, height);
+    glClearColor(0.12f, 0.13f, 0.15f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    window.renderer->draw(window.camera->view(aspect));
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    glfwSwapBuffers(window.handle);
+}
+
 }  // namespace
 
 ViewerResult run_viewer(const ViewerInfo& info) {
@@ -249,7 +575,8 @@ ViewerResult run_viewer(const ViewerInfo& info) {
     g_glfw_error.clear();
     glfwSetErrorCallback(remember_glfw_error);
     if (glfwInit() == GLFW_FALSE) {
-        return failure("cannot start the window system (is a display available?)");
+        return ViewerResult{false,
+                            with_glfw_error("cannot start the window system (is a display available?)")};
     }
 
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -257,170 +584,74 @@ ViewerResult run_viewer(const ViewerInfo& info) {
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);  // required on macOS
 
-    GLFWwindow* window = glfwCreateWindow(1280, 800, info.title.c_str(), nullptr, nullptr);
-    if (window == nullptr) {
-        glfwTerminate();
-        return failure("cannot open a window with an OpenGL 3.3 context");
-    }
-    glfwMakeContextCurrent(window);
-    glfwSwapInterval(1);
-
-    if (gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) == 0) {
-        glfwDestroyWindow(window);
-        glfwTerminate();
-        return failure("cannot load the OpenGL functions");
-    }
-
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGui::StyleColorsDark();
-    ImGui_ImplGlfw_InitForOpenGL(window, true);
-    ImGui_ImplOpenGL3_Init("#version 330");
-
-    ViewerResult result;
+    std::vector<std::unique_ptr<Window>> windows;
     {
-        // The renderer must be destroyed while the OpenGL context still exists.
-        Renderer renderer;
-        if (!renderer.ok()) {
-            result = ViewerResult{false, "cannot set up drawing: " + renderer.error()};
-        } else {
-            EditorBackend& editor = *info.editor;
-            SceneUpdate update = editor.build_scene();
-            renderer.set_scene(update.scene);
-            geom::Bounds bounds = geom::scene_bounds(update.scene);
+        std::string error;
+        std::unique_ptr<Window> first = create_window(info, nullptr, true, error);
+        if (first == nullptr) {
+            glfwTerminate();
+            return ViewerResult{false, error};
+        }
+        windows.push_back(std::move(first));
+    }
 
-            int width = 0;
-            int height = 0;
-            glfwGetFramebufferSize(window, &width, &height);
-            geom::Camera camera = geom::Camera::fitted(bounds, aspect_of(width, height));
+    bool quit_all = false;
+    while (!windows.empty() && !quit_all) {
+        glfwPollEvents();
+        apply_vsync(windows);
 
-            Console console;
-            std::array<char, kInputSize> buffer{};
-            bool focus_field = false;
-            bool cursor_to_end = false;
-            bool close_warned = false;
-            bool escape_was_down = false;
-            bool leave = false;
-
-            // Closing with unsaved changes asks first, once, like 'quit' in edit.
-            const auto may_close = [&]() {
-                if (editor.has_unsaved_changes() && !close_warned) {
-                    console.add_text(LineKind::Note,
-                                     "You have unsaved changes. Type 'save' to keep them, or close "
-                                     "the window again to leave without saving.");
-                    close_warned = true;
-                    return false;
-                }
-                return true;
-            };
-
-            while (!leave) {
-                glfwPollEvents();
-                if (glfwWindowShouldClose(window) == GLFW_TRUE) {
-                    glfwSetWindowShouldClose(window, GLFW_FALSE);
-                    if (may_close()) {
-                        break;
-                    }
-                }
-
-                ImGui_ImplOpenGL3_NewFrame();
-                ImGui_ImplGlfw_NewFrame();
-                ImGui::NewFrame();
-                ImGuiIO& io = ImGui::GetIO();
-
-                // A letter or digit typed while no text field has the keyboard
-                // opens the command field, or, if it is open but lost the keyboard
-                // (after a click elsewhere), gives it back. The character and the
-                // ones typed with it are added at the end of what is in the field.
-                // `field_open` is passed as false on purpose: an open field that
-                // has lost the keyboard takes typing back.
-                if (!console.field_open() || !io.WantTextInput) {
-                    const bool modifier = io.KeyCtrl || io.KeyAlt || io.KeySuper;
-                    bool taken = false;
-                    for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
-                        const unsigned int character =
-                            static_cast<unsigned int>(io.InputQueueCharacters[i]);
-                        if (!taken) {
-                            if (opens_field(character, false, io.WantTextInput, modifier)) {
-                                taken = true;
-                                if (!console.field_open()) {
-                                    console.open_field();
-                                    buffer.fill('\0');
-                                }
-                                append_to(buffer, static_cast<char>(character));
-                            }
-                        } else if (character >= 32 && character < 127) {
-                            append_to(buffer, static_cast<char>(character));
-                        }
-                    }
-                    if (taken) {
-                        focus_field = true;
-                        cursor_to_end = true;
-                        io.InputQueueCharacters.resize(0);
-                    }
-                }
-
-                const bool escape_down = glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS;
-                if (escape_down && !escape_was_down) {
-                    switch (console.press_escape()) {
-                        case Console::EscapeAction::ClosedField:
-                            buffer.fill('\0');
-                            break;
-                        case Console::EscapeAction::ClosedOverlay:
-                            break;
-                        case Console::EscapeAction::CloseWindow:
-                            if (may_close()) {
-                                leave = true;
-                            }
-                            break;
-                    }
-                }
-                escape_was_down = escape_down;
-
-                glfwGetFramebufferSize(window, &width, &height);
-                const double aspect = aspect_of(width, height);
-                control_camera(camera, bounds, aspect);
-
-                draw_info(info, update, editor.has_unsaved_changes());
-                draw_output(console);
-                const std::optional<std::string> entered =
-                    draw_field(console, buffer, focus_field, cursor_to_end);
-
-                if (entered.has_value() && !is_blank(*entered)) {
-                    console.add_text(LineKind::Command, "> " + *entered);
-                    console.remember(*entered);
-                    close_warned = false;
-
-                    const CommandReply reply = editor.submit(*entered);
-                    console.add_lines(reply.lines);
-                    if (reply.model_changed) {
-                        update = editor.build_scene();
-                        renderer.set_scene(update.scene);
-                        bounds = geom::scene_bounds(update.scene);
-                    }
-                    if (reply.quit) {
-                        leave = true;
-                    }
-                }
-                ImGui::Render();
-
-                glViewport(0, 0, width, height);
-                glClearColor(0.12f, 0.13f, 0.15f, 1.0f);
-                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-                renderer.draw(camera.view(aspect));
-                ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-                glfwSwapBuffers(window);
+        const std::size_t open_windows = static_cast<std::size_t>(
+            std::count_if(windows.begin(), windows.end(),
+                          [](const std::unique_ptr<Window>& window) { return !window->closing; }));
+        std::vector<PendingOpen> pending;
+        for (const std::unique_ptr<Window>& window : windows) {
+            if (!window->closing) {
+                run_frame(*window, open_windows, quit_all, pending);
             }
         }
+
+        // Windows are added only now, so that the list was not changed while it
+        // was being walked.
+        for (const PendingOpen& request : pending) {
+            if (quit_all) {
+                break;
+            }
+            NewWindow requested = request.from->info.editor->open_window(request.what);
+            if (requested.editor == nullptr) {
+                request.from->console.add_text(LineKind::Error, requested.error);
+                continue;
+            }
+            ViewerInfo created_info;
+            created_info.title = requested.title;
+            created_info.file = requested.file;
+            std::string error;
+            std::unique_ptr<Window> created =
+                create_window(created_info, std::move(requested.editor), false, error);
+            if (created == nullptr) {
+                request.from->console.add_text(LineKind::Error, error);
+                continue;
+            }
+            windows.push_back(std::move(created));
+        }
+
+        for (const std::unique_ptr<Window>& window : windows) {
+            if (window->closing) {
+                destroy_window(*window);
+            }
+        }
+        windows.erase(std::remove_if(windows.begin(), windows.end(),
+                                     [](const std::unique_ptr<Window>& window) {
+                                         return window->closing;
+                                     }),
+                      windows.end());
     }
 
-    ImGui_ImplOpenGL3_Shutdown();
-    ImGui_ImplGlfw_Shutdown();
-    ImGui::DestroyContext();
-    glfwDestroyWindow(window);
+    for (const std::unique_ptr<Window>& window : windows) {
+        destroy_window(*window);
+    }
+    windows.clear();
     glfwTerminate();
-    return result;
+    return ViewerResult{};
 }
 
 }  // namespace ultrasimple::ui
