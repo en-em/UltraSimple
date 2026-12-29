@@ -6,6 +6,7 @@
 #include "core/control.hpp"
 #include "core/document.hpp"
 #include "test_framework.hpp"
+#include "cmd/command_parser.hpp"
 
 using namespace ultrasimple;
 using cmd::Outcome;
