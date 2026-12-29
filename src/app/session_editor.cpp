@@ -2,6 +2,7 @@
 
 #include <exception>
 #include <filesystem>
+#include <memory>
 #include <utility>
 
 #include "core/evaluator.hpp"
@@ -31,10 +32,30 @@ ui::CommandReply SessionEditor::submit(const std::string& line) {
     ui::CommandReply reply;
     reply.quit = result.quit;
     reply.model_changed = result.changed;
+    reply.open_window = result.open_window;
     for (const EditShell::Line& shell_line : result.lines) {
         reply.lines.push_back({to_line_kind(shell_line.kind), shell_line.text});
     }
     return reply;
+}
+
+ui::NewWindow SessionEditor::open_window(const std::string& what) {
+    ui::NewWindow window;
+    try {
+        cmd::Session opened = session_.new_window(what);
+        window.file = opened.file().empty() ? std::string("model")
+                                            : opened.file().filename().string();
+        window.title = "UltraSimple - " + window.file;
+        window.editor = std::make_unique<SessionEditor>(std::move(opened));
+    } catch (const std::exception& error) {
+        window.editor.reset();
+        window.error = error.what();
+    }
+    return window;
+}
+
+std::uint64_t SessionEditor::content_version() const {
+    return session_.workspace()->change_count();
 }
 
 ui::SceneUpdate SessionEditor::build_scene() {
