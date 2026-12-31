@@ -3,9 +3,12 @@
 #include <exception>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <utility>
 
+#include "core/control.hpp"
 #include "core/evaluator.hpp"
+#include "core/expression_text.hpp"
 #include "geom/scene.hpp"
 #include "io/snapshot.hpp"
 
@@ -19,6 +22,15 @@ ui::LineKind to_line_kind(EditShell::Kind kind) {
         case EditShell::Kind::Question: return ui::LineKind::Question;
     }
     return ui::LineKind::Output;
+}
+
+ui::BarWidget to_bar_widget(core::ControlWidget widget) {
+    switch (widget) {
+        case core::ControlWidget::Slider: return ui::BarWidget::Slider;
+        case core::ControlWidget::Field: return ui::BarWidget::Field;
+        case core::ControlWidget::Both: break;
+    }
+    return ui::BarWidget::Both;
 }
 
 }  // namespace
@@ -56,6 +68,77 @@ ui::NewWindow SessionEditor::open_window(const std::string& what) {
 
 std::uint64_t SessionEditor::content_version() const {
     return session_.workspace()->change_count();
+}
+
+ui::BarData SessionEditor::bar() const {
+    ui::BarData data;
+    const core::Document& document = session_.active_document();
+    data.model = session_.active_file().empty() ? std::string("the model")
+                                                : session_.active_file().filename().string();
+    core::ChildSource* children = session_.child_source();
+
+    try {
+        // The values come from a copy, as the scene's do: evaluating stores its
+        // results in the document, and the session's own must stay as the
+        // commands left it.
+        io::LoadResult copy = io::build_document(io::snapshot(document));
+        core::ModelEvaluator evaluator(copy.document, children);
+        const bool evaluated = evaluator.evaluate().ok();
+
+        for (const core::Control& control : document.controls()) {
+            const core::Parameter* parameter = document.parameter(control.parameter);
+            if (parameter == nullptr) {
+                continue;  // a pin of a parameter that is gone is not shown
+            }
+            ui::BarEntry entry;
+            entry.name = parameter->name();
+            entry.expression = core::to_display_form(document, parameter->source(), children).text;
+            if (evaluated) {
+                entry.value = evaluator.parameter_value(control.parameter);
+            }
+            entry.widget = to_bar_widget(control.widget);
+            entry.min = control.min;
+            entry.max = control.max;
+            entry.step = control.step;
+            data.entries.push_back(std::move(entry));
+        }
+    } catch (const std::exception&) {
+        data.entries.clear();
+    }
+
+    for (const core::Uuid& id : document.parameter_ids()) {
+        if (document.find_control(id) == nullptr) {
+            data.unpinned.push_back(document.parameter(id)->name());
+        }
+    }
+    return data;
+}
+
+std::uint64_t SessionEditor::bar_version() const {
+    const std::uint64_t changes = session_.workspace()->change_count();
+    const void* model = &session_.active_document();
+    if (!bar_started_ || changes != bar_changes_ || model != bar_model_) {
+        bar_started_ = true;
+        bar_changes_ = changes;
+        bar_model_ = model;
+        ++bar_counter_;
+    }
+    return bar_counter_;
+}
+
+ui::CommandReply SessionEditor::set_parameter(const std::string& name, const std::string& text,
+                                              std::uint64_t gesture) {
+    const std::string line = "set " + name + " = " + text;
+    const cmd::Outcome outcome =
+        gesture != 0 ? session_.execute_line(line, gesture) : session_.execute_line(line);
+
+    ui::CommandReply reply;
+    reply.model_changed = outcome.ok;
+    if (!outcome.ok || !outcome.message.empty()) {
+        reply.lines.push_back(
+            {outcome.ok ? ui::LineKind::Output : ui::LineKind::Error, outcome.message});
+    }
+    return reply;
 }
 
 ui::SceneUpdate SessionEditor::build_scene() {

@@ -219,8 +219,26 @@ std::shared_ptr<core::ChildSource> Workspace::child_source_for(
 }
 
 void Workspace::record(HistoryEntry before) {
-    undo_.push_back(std::move(before));
     redo_.clear();
+
+    // The same gesture as the newest step: keep that step, and add only the
+    // models it does not hold yet. Its states are the earliest ones.
+    if (active_gesture_.has_value() && last_gesture_ == active_gesture_ && !undo_.empty()) {
+        HistoryEntry& newest = undo_.back();
+        for (ModelState& state : before) {
+            const bool held = std::any_of(newest.begin(), newest.end(),
+                                          [&state](const ModelState& other) {
+                                              return other.model == state.model;
+                                          });
+            if (!held) {
+                newest.push_back(std::move(state));
+            }
+        }
+        return;
+    }
+
+    undo_.push_back(std::move(before));
+    last_gesture_ = active_gesture_;
 }
 
 std::vector<ModelId> Workspace::next_undo_models() const {
@@ -266,6 +284,8 @@ void Workspace::step(std::vector<HistoryEntry>& from, std::vector<HistoryEntry>&
         ++item.revision;
     }
     ++changes_;
+    // An undo or a redo ends the gesture: what is recorded next is a new step.
+    last_gesture_.reset();
     to.push_back(std::move(now));
     from.pop_back();
 }

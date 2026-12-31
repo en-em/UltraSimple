@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -108,6 +109,18 @@ public:
     // Parses and executes one line. A blank line or comment succeeds silently.
     Outcome execute_line(std::string_view line);
 
+    // A new gesture id, for a series of commands that one user action makes, such
+    // as a slider drag (#84). The same id is never given twice in a workspace,
+    // also across its windows.
+    [[nodiscard]] std::uint64_t begin_gesture() noexcept { return workspace_->begin_gesture(); }
+
+    // The same as the two calls above, run under `gesture`: the steps that they
+    // record in the undo history are merged into one for as long as nothing else
+    // is recorded in between, so that one 'undo' goes back to before the first.
+    // A command that fails is not recorded and does not end the gesture.
+    Outcome execute(const Command& command, std::uint64_t gesture);
+    Outcome execute_line(std::string_view line, std::uint64_t gesture);
+
     // True if any open model differs from what was last loaded or saved. A
     // command can change a model other than the current one (set inside a
     // submodel).
@@ -194,6 +207,8 @@ private:
     Outcome run(const HelpCommand& command);
     Outcome run(const EditCommand& command);
     Outcome run(const OpenCommand& command);
+    Outcome run(const PinCommand& command);
+    Outcome run(const UnpinCommand& command);
 
     // Makes `target` the active model: the members below that describe "the
     // model" are pointed at it, and the working coordinate system of the model

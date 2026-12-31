@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -22,6 +23,7 @@
 #include "geom/camera.hpp"
 #include "geom/scene_bounds.hpp"
 #include "ui/console.hpp"
+#include "ui/control_bar.hpp"
 #include "ui/renderer.hpp"
 
 namespace ultrasimple::ui {
@@ -33,6 +35,9 @@ constexpr double kDragZoomPerPixel = 0.01;     // ctrl-drag, as a power of e
 constexpr double kWheelZoomPerNotch = 0.15;    // as a power of e
 
 constexpr std::size_t kInputSize = 512;
+
+// The width of the fields and sliders of the editing bar.
+constexpr float kBarItemWidth = 280.0f;
 
 std::string g_glfw_error;
 
@@ -111,6 +116,7 @@ void draw_info(const ViewerInfo& info, const SceneUpdate& update, bool unsaved) 
         }
         ImGui::TextUnformatted("Drag: rotate   Shift-drag: pan   Wheel or Ctrl-drag: zoom");
         ImGui::TextUnformatted("Ctrl-F: fit   Home: default view   Type: enter a command");
+        ImGui::TextUnformatted("Parameters (right): drag a slider or type a value; right-click a name");
         ImGui::TextUnformatted("Esc: close the field, then the output, then this window");
     }
     ImGui::End();
@@ -257,6 +263,10 @@ struct Window {
     std::optional<geom::Camera> camera;
     std::uint64_t version = 0;  // content_version() the scene was built for
 
+    ControlBar bar;                    // the editing bar of this window
+    std::uint64_t bar_version = 0;     // bar_version() the bar was built for
+    bool bar_active = false;           // a text widget of the bar has the keyboard
+
     Console console;
     std::array<char, kInputSize> buffer{};
     bool focus_field = false;
@@ -338,6 +348,155 @@ void rebuild(Window& window) {
     window.version = version;
 }
 
+// Runs a change that the bar made (a slider moved, a field accepted) and tells
+// the bar how it went. The slider's steps run under the gesture of the drag.
+void run_change(Window& window, std::size_t index, const BarChange& change) {
+    const CommandReply reply = window.info.editor->set_parameter(change.name, change.text,
+                                                                 window.bar.gesture());
+    const std::string message = reply.lines.empty() ? std::string() : reply.lines.front().text;
+    window.bar.report(index, reply.model_changed, reply.model_changed ? std::string() : message);
+    if (reply.model_changed) {
+        rebuild(window);
+    }
+}
+
+// Runs a line that a menu of the bar gives, like a line typed in the command
+// field: it is echoed and its output goes to the output window.
+void run_menu_line(Window& window, const std::string& line) {
+    if (line.empty()) {
+        return;
+    }
+    window.console.add_text(LineKind::Command, "> " + line);
+    window.close_warned = false;
+    const CommandReply reply = window.info.editor->submit(line);
+    window.console.add_lines(reply.lines);
+    if (reply.model_changed) {
+        rebuild(window);
+    }
+}
+
+// The editing bar: a panel at the top right with the pinned parameters of the
+// model that commands act on. Returns true while a text widget of the bar has
+// the keyboard, so that typing in it is not taken for a command.
+bool draw_bar(Window& window) {
+    ControlBar& bar = window.bar;
+    if (bar.rows().empty() && bar.unpinned().empty()) {
+        return false;
+    }
+
+    bool text_active = false;
+    std::optional<std::string> menu_line;
+    const ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 10.0f, 10.0f), ImGuiCond_Always,
+                            ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.8f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration |
+                                   ImGuiWindowFlags_AlwaysAutoResize |
+                                   ImGuiWindowFlags_NoSavedSettings |
+                                   ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    if (ImGui::Begin("parameters", nullptr, flags)) {
+        ImGui::TextUnformatted(("Parameters - " + bar.model()).c_str());
+        ImGui::Separator();
+
+        for (std::size_t i = 0; i < bar.rows().size(); ++i) {
+            const BarRow row = bar.rows()[i];  // a copy: the bar changes while it is drawn
+            ImGui::PushID(static_cast<int>(i));
+
+            ImGui::Selectable(row.name.c_str(), false, ImGuiSelectableFlags_None,
+                              ImVec2(kBarItemWidth, 0.0f));
+            if (ImGui::BeginPopupContextItem("row menu")) {
+                if (ImGui::MenuItem("Slider only", nullptr, row.widget == BarWidget::Slider)) {
+                    menu_line = bar.pin_line(i, BarWidget::Slider);
+                }
+                if (ImGui::MenuItem("Field only", nullptr, row.widget == BarWidget::Field)) {
+                    menu_line = bar.pin_line(i, BarWidget::Field);
+                }
+                if (ImGui::MenuItem("Slider and field", nullptr, row.widget == BarWidget::Both)) {
+                    menu_line = bar.pin_line(i, BarWidget::Both);
+                }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Unpin")) {
+                    menu_line = bar.unpin_line(i);
+                }
+                ImGui::EndPopup();
+            }
+
+            if (row.show_slider()) {
+                double value = row.value;
+                double low = row.min;
+                double high = row.max;
+                ImGui::SetNextItemWidth(kBarItemWidth);
+                if (ImGui::SliderScalar("##slider", ImGuiDataType_Double, &value, &low, &high,
+                                        "%.4g")) {
+                    run_change(window, i, bar.slide_to(i, value));
+                }
+                if (ImGui::IsItemActive()) {
+                    text_active = true;
+                }
+                if (ImGui::IsItemDeactivated()) {
+                    bar.end_slide(i);
+                }
+            }
+
+            if (row.show_field()) {
+                std::array<char, kInputSize> text{};
+                std::strncpy(text.data(), row.text.c_str(), text.size() - 1);
+                ImGui::SetNextItemWidth(kBarItemWidth);
+                if (ImGui::InputText("##field", text.data(), text.size(),
+                                     ImGuiInputTextFlags_AutoSelectAll)) {
+                    bar.edit_text(i, std::string(text.data()));
+                }
+                if (ImGui::IsItemActive()) {
+                    text_active = true;
+                }
+                if (ImGui::IsItemDeactivated()) {
+                    const bool escaped = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+                    if (!escaped && ImGui::IsItemDeactivatedAfterEdit()) {
+                        if (const std::optional<BarChange> change = bar.commit_text(i)) {
+                            run_change(window, i, *change);
+                        }
+                    } else {
+                        bar.cancel_text(i);
+                    }
+                }
+            }
+
+            if (!row.error.empty()) {
+                ImGui::PushStyleColor(ImGuiCol_Text, colour_of(LineKind::Error));
+                ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + kBarItemWidth);
+                ImGui::TextWrapped("%s", row.error.c_str());
+                ImGui::PopTextWrapPos();
+                ImGui::PopStyleColor();
+            }
+            ImGui::PopID();
+        }
+
+        if (bar.rows().empty()) {
+            ImGui::TextDisabled("nothing is pinned");
+        }
+        if (ImGui::SmallButton("+")) {
+            ImGui::OpenPopup("pin parameter");
+        }
+        if (ImGui::BeginPopup("pin parameter")) {
+            if (bar.unpinned().empty()) {
+                ImGui::TextDisabled("every parameter is pinned");
+            }
+            for (const std::string& name : bar.unpinned()) {
+                if (ImGui::MenuItem(name.c_str())) {
+                    menu_line = "pin " + name;
+                }
+            }
+            ImGui::EndPopup();
+        }
+    }
+    ImGui::End();
+
+    if (menu_line.has_value()) {
+        run_menu_line(window, *menu_line);
+    }
+    return text_active;
+}
+
 // Releases everything of a window, in the order the libraries need: the
 // renderer while its OpenGL context exists, then the backends and the Dear ImGui
 // context, then the GLFW window.
@@ -386,6 +545,8 @@ std::unique_ptr<Window> create_window(const ViewerInfo& info, std::unique_ptr<Ed
     if (window->owned != nullptr) {
         window->info.editor = window->owned.get();
     }
+    EditorBackend* editor = window->info.editor;
+    window->bar = ControlBar([editor]() { return editor->begin_gesture(); });
 
     IMGUI_CHECKVERSION();
     window->imgui = ImGui::CreateContext();
@@ -473,6 +634,13 @@ void run_frame(Window& window, std::size_t open_windows, bool& quit_all,
         rebuild(window);
     }
 
+    // The bar follows the edits, undo and redo of every window, and 'edit'.
+    const std::uint64_t bar_version = editor.bar_version();
+    if (bar_version != window.bar_version) {
+        window.bar.update(editor.bar());
+        window.bar_version = bar_version;
+    }
+
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
@@ -483,7 +651,8 @@ void run_frame(Window& window, std::size_t open_windows, bool& quit_all,
     // elsewhere), gives it back. The character and the ones typed with it are
     // added at the end of what is in the field. `field_open` is passed as false
     // on purpose: an open field that has lost the keyboard takes typing back.
-    if (!console.field_open() || !io.WantTextInput) {
+    // Typing in a field of the bar is not a command.
+    if (!window.bar_active && (!console.field_open() || !io.WantTextInput)) {
         const bool modifier = io.KeyCtrl || io.KeyAlt || io.KeySuper;
         bool taken = false;
         for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
@@ -508,8 +677,9 @@ void run_frame(Window& window, std::size_t open_windows, bool& quit_all,
         }
     }
 
+    // Escape in a field of the bar only gives up that edit.
     const bool escape_down = glfwGetKey(window.handle, GLFW_KEY_ESCAPE) == GLFW_PRESS;
-    if (escape_down && !window.escape_was_down) {
+    if (escape_down && !window.escape_was_down && !window.bar_active) {
         switch (console.press_escape()) {
             case Console::EscapeAction::ClosedField:
                 window.buffer.fill('\0');
@@ -532,6 +702,7 @@ void run_frame(Window& window, std::size_t open_windows, bool& quit_all,
     control_camera(*window.camera, *window.bounds, aspect);
 
     draw_info(window.info, window.update, editor.has_unsaved_changes());
+    window.bar_active = draw_bar(window);
     draw_output(console);
     const std::optional<std::string> entered =
         draw_field(console, window.buffer, window.focus_field, window.cursor_to_end);

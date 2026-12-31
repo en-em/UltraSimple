@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "core/control.hpp"
 #include "core/coordinate_system.hpp"
 #include "core/document_error.hpp"
 #include "core/entity.hpp"
@@ -79,6 +80,22 @@ public:
     // Returns false if there was no attribute with that name.
     bool remove_attribute(const std::string& key) { return attributes_.erase(key) > 0; }
 
+    // --- Pinned parameters (controls), in the order they were pinned ---
+    // Keyed by the id of the parameter. An entry whose parameter does not exist
+    // (a file edited by hand) is kept; removing a parameter with remove_entity()
+    // removes its entry.
+    [[nodiscard]] const std::vector<Control>& controls() const noexcept { return controls_; }
+    [[nodiscard]] const Control* find_control(const Uuid& parameter) const;
+
+    // Adds the entry, or replaces the one for the same parameter in place, which
+    // keeps its place in the order. Throws DocumentError (InvalidArgument) if min
+    // is above max or step is not above 0. Does not check that the parameter
+    // exists.
+    void set_control(Control control);
+
+    // Returns false if the parameter was not pinned.
+    bool remove_control(const Uuid& parameter);
+
     // --- Restoring saved entities (the caller supplies the identity) ---
     // These throw DocumentError if the id is nil, already in use, or
     // tombstoned, or if a referenced entity does not exist.
@@ -133,6 +150,7 @@ private:
     std::vector<Uuid> submodels_;
     std::vector<Tombstone> tombstones_;
     std::map<std::string, std::string> attributes_;
+    std::vector<Control> controls_;
     std::string default_coordinate_system_;
     Uuid default_coordinate_system_id_;
 };

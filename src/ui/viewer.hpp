@@ -7,6 +7,7 @@
 
 #include "geom/scene.hpp"
 #include "ui/console.hpp"
+#include "ui/control_bar.hpp"
 
 namespace ultrasimple::ui {
 
@@ -64,6 +65,29 @@ public:
     // another window. The window builds its scene again when it differs from the
     // value it saw last.
     [[nodiscard]] virtual std::uint64_t content_version() const { return 0; }
+
+    // The editing bar (#84): the pinned parameters of the model that commands act
+    // on, which follows 'edit'. The default has no bar.
+    [[nodiscard]] virtual BarData bar() const { return {}; }
+
+    // Changes whenever bar() may give something else: after an edit, an undo, a
+    // redo, or when 'edit' makes another model active. The window asks for the
+    // bar again when it differs from the value it saw last.
+    [[nodiscard]] virtual std::uint64_t bar_version() const { return 0; }
+
+    // A new gesture id for a slider drag, so that its steps are one undo step.
+    // 0 means that there are no gestures.
+    virtual std::uint64_t begin_gesture() { return 0; }
+
+    // Sets the parameter `name` of the bar's model to `text`, an expression, as
+    // part of `gesture` (0: none). `model_changed` in the reply tells whether it
+    // was done; if not, the first line says why.
+    virtual CommandReply set_parameter(const std::string& /*name*/, const std::string& /*text*/,
+                                       std::uint64_t /*gesture*/) {
+        CommandReply reply;
+        reply.lines.push_back({LineKind::Error, "this editor cannot set parameters"});
+        return reply;
+    }
 };
 
 struct ViewerInfo {
@@ -85,6 +109,10 @@ struct ViewerResult {
 // closes that window only, and 'quit' leaves the program. Returns when the last
 // window is closed. Returns an error instead of crashing when there is no
 // display or no suitable OpenGL context.
+//
+// A panel at the top right shows the pinned parameters of the model that
+// commands act on (the bar): a field and a slider for each, a right-click menu
+// on the name, and a '+' button to pin another parameter.
 [[nodiscard]] ViewerResult run_viewer(const ViewerInfo& info);
 
 }  // namespace ultrasimple::ui

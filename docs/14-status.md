@@ -38,5 +38,12 @@
   positions, shifts and rotations of shapes inside an instance, the outermost one winning, and
   hidden shapes are left out. Until then the scene read every child from its file and ignored
   overrides and hides, so these commands changed nothing in the window.
+- Built in [#84](https://github.com/en-em/UltraSimple/issues/84) (D58, section 18): editing
+  in the window. Parameters can be pinned (`pin`, `unpin`; the `controls` array of the file,
+  with load warnings, kept through undo, redo and save). Slider drags run under a gesture and
+  are one undo step. The window has an editing bar at the top right with a slider and a field
+  for each pin of the active model, so `edit` moves it to the model being edited; a derived
+  parameter gets a field only. Its logic is tested without a window (`ui::ControlBar`); the
+  drawing itself is checked by hand.
 - Next, in milestone 7 ([#16](https://github.com/en-em/UltraSimple/issues/16)): attributes
   on submodels, changing a path and the reload prompt still need design.

@@ -14,8 +14,10 @@ Early development. Models can be created, edited with text commands (with
 undo/redo), saved, loaded and evaluated from the command line. Boxes, coordinate
 systems, free-form text attributes (on the model and on shapes) and submodels
 (other models included by reference) are supported so far. `ultrasimple view`
-opens a window that draws the boxes of a model and of its submodels. Overrides and
-hides for submodels, the other primitives and editing in the window are not built yet.
+opens a window that draws the boxes of a model and of its submodels. Parameters can be
+pinned (`pin`), and the window then shows a bar at the top right with a slider and a field
+for each pinned parameter of the model being edited. The other primitives and editing
+shapes with the mouse are not built yet.
 
 ## Requirements
 
@@ -90,15 +92,17 @@ An interactive session:
 > attr top.material = oak
 > cs lifted shift=(0, 0, 0.7)
 > sub leg in=lifted
+> pin w slider min=0 max=10
 > list
 > save
 > quit
 ```
 
 `edit` and `run` use the same commands: `param`, `box`, `cs`, `sub`, `set`, `attr`, `unattr`,
-`rename`, `delete`, `move`, `use`, `list`, `undo`, `redo`, `save`, `quit` and `help`.
-Nothing is written to disk until `save`. A script stops at the first error and reports
-its line number. Deleting something that others depend on asks first in `edit`, and
+`rename`, `delete`, `move`, `use`, `pin`, `unpin`, `list`, `undo`, `redo`, `save`, `quit` and
+`help`. `pin name [slider|field|both] [min=n] [max=n] [step=n]` marks a parameter for the bar
+in the window; `unpin name` removes it. Nothing is written to disk until `save`. A script stops at
+the first error and reports its line number. Deleting something that others depend on asks first in `edit`, and
 needs `delete <name> force` in a script. Attributes are free-form text that UltraSimple
 stores but never interprets: `attr key = value` sets one on the model and
 `attr shape.key = value` sets one on a shape. `sub name [path] [in=cs]` includes another

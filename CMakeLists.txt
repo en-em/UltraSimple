@@ -57,10 +57,11 @@ add_library(ultrasimple_geom
 )
 target_link_libraries(ultrasimple_geom PUBLIC ultrasimple_core ultrasimple_io)
 
-# What the window decides without OpenGL (command field, output, history), so it
-# can be tested.
+# What the window decides without OpenGL (command field, output, history, the
+# editing bar), so it can be tested.
 add_library(ultrasimple_console
     src/ui/console.cpp
+    src/ui/control_bar.cpp
 )
 target_include_directories(ultrasimple_console PUBLIC src)
 
@@ -80,6 +81,8 @@ add_library(ultrasimple_session
     src/cmd/session.cpp
     src/cmd/session_active.cpp
     src/cmd/session_attributes.cpp
+    src/cmd/session_controls.cpp
+    src/cmd/session_gesture.cpp
     src/cmd/session_open.cpp
     src/cmd/session_overrides.cpp
     src/cmd/session_set.cpp
@@ -132,6 +135,9 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/command_parser_tests.cpp
         tests/config_tests.cpp
         tests/console_tests.cpp
+        tests/control_bar_derived_tests.cpp
+        tests/control_bar_tests.cpp
+        tests/controls_storage_tests.cpp
         tests/document_tests.cpp
         tests/edit_command_parser_tests.cpp
         tests/edit_shell_tests.cpp
@@ -148,6 +154,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/geom_submodel_scene_tests.cpp
         tests/geom_transform_tests.cpp
         tests/geom_view_tests.cpp
+        tests/gesture_tests.cpp
         tests/identity_save_tests.cpp
         tests/json_tests.cpp
         tests/multi_window_tests.cpp
@@ -162,6 +169,8 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/override_evaluator_tests.cpp
         tests/override_storage_tests.cpp
         tests/persistence_flow_tests.cpp
+        tests/pin_command_parser_tests.cpp
+        tests/pin_command_tests.cpp
         tests/reference_helper_tests.cpp
         tests/reference_integration_tests.cpp
         tests/reference_tests.cpp
@@ -179,7 +188,9 @@ if(ULTRASIMPLE_BUILD_TESTS)
     )
     # The editor that connects the window to a session exists only with the UI.
     if(ULTRASIMPLE_BUILD_UI)
-        target_sources(ultrasimple_tests PRIVATE tests/session_editor_tests.cpp)
+        target_sources(ultrasimple_tests PRIVATE
+            tests/session_editor_tests.cpp
+            tests/session_editor_bar_tests.cpp)
     endif()
     target_link_libraries(ultrasimple_tests PRIVATE ultrasimple_app ultrasimple_geom ultrasimple_console)
     target_include_directories(ultrasimple_tests PRIVATE tests)

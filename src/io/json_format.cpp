@@ -204,6 +204,35 @@ SubmodelData read_submodel(const json& value, const std::string& path) {
     return data;
 }
 
+// An optional number: absent gives nothing; present but not a number is an error.
+std::optional<double> optional_number(const json& object, const std::string& path,
+                                      const std::string& key) {
+    const json* member = find_member(object, path, key);
+    if (member == nullptr) {
+        return std::nullopt;
+    }
+    if (!member->is_number()) {
+        fail(join(path, key), "expected a number");
+    }
+    return member->get<double>();
+}
+
+// Only the id is required; the label defaults to empty and the widget to both.
+ControlData read_control(const json& value, const std::string& path) {
+    ControlData data;
+    data.id = required_string(value, path, "id");
+    if (const json* name = find_member(value, path, "name"); name != nullptr) {
+        data.name = string_value(*name, join(path, "name"));
+    }
+    if (const json* widget = find_member(value, path, "widget"); widget != nullptr) {
+        data.widget = string_value(*widget, join(path, "widget"));
+    }
+    data.min = optional_number(value, path, "min");
+    data.max = optional_number(value, path, "max");
+    data.step = optional_number(value, path, "step");
+    return data;
+}
+
 TombstoneData read_tombstone(const json& value, const std::string& path) {
     TombstoneData data;
     data.id = required_string(value, path, "id");
@@ -288,6 +317,26 @@ std::string to_json_text(const FileData& data) {
     }
     root["submodels"] = std::move(submodels);
 
+    // Always written, also when empty (like "submodels", D38).
+    json controls = json::array();
+    for (const auto& entry : data.controls) {
+        json item = json::object();
+        item["id"] = entry.id;
+        item["name"] = entry.name;
+        item["widget"] = entry.widget;
+        if (entry.min.has_value()) {
+            item["min"] = *entry.min;
+        }
+        if (entry.max.has_value()) {
+            item["max"] = *entry.max;
+        }
+        if (entry.step.has_value()) {
+            item["step"] = *entry.step;
+        }
+        controls.push_back(std::move(item));
+    }
+    root["controls"] = std::move(controls);
+
     json tombstones = json::array();
     for (const auto& entry : data.tombstones) {
         json item = json::object();
@@ -344,6 +393,11 @@ FileData parse_json_text(std::string_view text) {
     if (const json* array = optional_array(root, "submodels")) {
         for (std::size_t i = 0; i < array->size(); ++i) {
             data.submodels.push_back(read_submodel((*array)[i], at("submodels", i)));
+        }
+    }
+    if (const json* array = optional_array(root, "controls")) {
+        for (std::size_t i = 0; i < array->size(); ++i) {
+            data.controls.push_back(read_control((*array)[i], at("controls", i)));
         }
     }
     if (const json* array = optional_array(root, "tombstones")) {
