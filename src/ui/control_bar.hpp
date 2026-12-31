@@ -50,10 +50,19 @@ struct BarRow {
     std::string error;       // shown under the row; empty if none
     bool keep_text{false};   // the text is the user's and not yet accepted
     bool dragging{false};    // the slider is being dragged
+    // The expression is not a plain number (it reads other parameters, or is a
+    // formula). A slider would replace it with a number, so such a row has a
+    // field only; typing in the field replaces the expression on purpose.
+    bool derived{false};
 
-    // A slider needs a number to stand on; without one the field is all there is.
-    [[nodiscard]] bool show_slider() const noexcept { return widget != BarWidget::Field && has_value; }
-    [[nodiscard]] bool show_field() const noexcept { return widget != BarWidget::Slider || !has_value; }
+    // A slider needs a number to stand on, and an expression of its own is not
+    // overwritten by a drag; without a slider the field is all there is.
+    [[nodiscard]] bool show_slider() const noexcept {
+        return widget != BarWidget::Field && has_value && !derived;
+    }
+    [[nodiscard]] bool show_field() const noexcept {
+        return widget != BarWidget::Slider || !has_value || derived;
+    }
 };
 
 // A command that the bar asks the editor to run: set `name` to `text`.
@@ -68,6 +77,10 @@ struct BarChange {
 // The slider range of a parameter whose pin gives none (D58): 0 to twice the
 // value, from twice a negative value to 0, and 0 to 1 for a value of 0.
 [[nodiscard]] std::pair<double, double> default_range(double value);
+
+// True if `text` is one plain number such as 2, -3, 2.5 or 1e3, with no names
+// and no operators. Spaces around it are ignored.
+[[nodiscard]] bool is_plain_number(const std::string& text);
 
 class ControlBar {
 public:
@@ -99,7 +112,8 @@ public:
 
     // The slider of row `index` was moved to `value`. The value is brought into
     // the range and to the step, and the change to run is returned. The first
-    // move of a drag begins a gesture.
+    // move of a drag begins a gesture. A derived row has no slider: the change
+    // is empty (no name) and nothing happens.
     [[nodiscard]] BarChange slide_to(std::size_t index, double value);
 
     // The user let go of the slider. When no slider is down, the gesture ends.

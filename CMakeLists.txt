@@ -135,6 +135,7 @@ if(ULTRASIMPLE_BUILD_TESTS)
         tests/command_parser_tests.cpp
         tests/config_tests.cpp
         tests/console_tests.cpp
+        tests/control_bar_derived_tests.cpp
         tests/control_bar_tests.cpp
         tests/controls_storage_tests.cpp
         tests/document_tests.cpp

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <iomanip>
 #include <sstream>
 #include <utility>
@@ -57,6 +58,17 @@ std::pair<double, double> default_range(double value) {
     return {0.0, 1.0};
 }
 
+bool is_plain_number(const std::string& text) {
+    const std::string body = trimmed(text);
+    if (body.empty() || body.find_first_not_of("0123456789+-.eE") != std::string::npos) {
+        return false;
+    }
+    const char* begin = body.c_str();
+    char* end = nullptr;
+    const double value = std::strtod(begin, &end);
+    return end == begin + body.size() && std::isfinite(value);
+}
+
 ControlBar::ControlBar(std::function<std::uint64_t()> begin_gesture)
     : begin_gesture_(std::move(begin_gesture)) {}
 
@@ -108,13 +120,14 @@ void ControlBar::update(const BarData& data) {
         row.given_max = entry.max;
         row.step = entry.step;
         row.expression = entry.expression;
+        row.derived = !is_plain_number(entry.expression);
         row.has_value = entry.value.has_value();
         row.value = entry.value.value_or(0.0);
         row.text = entry.expression;
 
         const BarRow* old = find_row(previous, entry.name);
         if (old != nullptr) {
-            if (old->dragging) {
+            if (old->dragging && !row.derived) {
                 row.dragging = true;
                 row.has_value = true;
                 row.value = old->value;
@@ -172,7 +185,7 @@ void ControlBar::cancel_text(std::size_t index) {
 }
 
 BarChange ControlBar::slide_to(std::size_t index, double value) {
-    if (index >= rows_.size()) {
+    if (index >= rows_.size() || rows_[index].derived) {
         return {};
     }
     BarRow& row = rows_[index];

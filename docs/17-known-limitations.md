@@ -62,3 +62,17 @@
   name is not recognised.
 - A refused command restores the model from its snapshot, which raises its revision although
   the content is unchanged; a window that redraws on a new revision would redraw needlessly.
+- The editing bar (#84, section 18) shows and sets the value that the active model has on its
+  own. An override that the viewed model makes of the same parameter (`set!`) is not applied
+  there and is not marked, so dragging that slider changes the base value while the scene
+  keeps using the override.
+- A bar slider works on a parameter whose expression is a plain number; a derived parameter
+  has a field only. A number typed in that field replaces the formula (`undo` restores it).
+  A parameter that holds a number written as an expression, such as `2 * 3`, counts as
+  derived.
+- The default range of a slider is chosen per window and is not saved; only `min` and `max` in
+  the pin keep a range.
+- Every change that a slider makes evaluates the active model once for the bar and builds the
+  scene again, so a drag on a large model can lag.
+- The drawing code of the bar (`draw_bar` in `ui/viewer.cpp`) has no automated test; the
+  logic under it does (`ui::ControlBar`, `app::SessionEditor`).
